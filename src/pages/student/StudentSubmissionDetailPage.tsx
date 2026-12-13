@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, XCircle, Clock, Cpu, FileCode2, RotateCcw } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Clock, Cpu, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -12,30 +12,88 @@ export const StudentSubmissionDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [submission, setSubmission] = useState<Submission | null>(null);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
 
   useEffect(() => {
+    let isActive = true;
     submissionService.getSubmissions().then((list) => {
+      if (!isActive) return;
+      setSubmissions(list);
       const found = list.find((s) => s.id === id) || list[0];
-      setSubmission(found);
+      setSubmission(found || null);
     });
+    return () => {
+      isActive = false;
+    };
   }, [id]);
+
+  const problemSubmissions = useMemo(() => {
+    const latestByQuestion = new Map<string, Submission>();
+    submissions.forEach((item) => {
+      if (!latestByQuestion.has(item.questionId)) {
+        latestByQuestion.set(item.questionId, item);
+      }
+    });
+    return Array.from(latestByQuestion.values());
+  }, [submissions]);
+  const problemIndex = problemSubmissions.findIndex((item) => item.questionId === submission?.questionId);
+
+  const navigateToProblem = (index: number) => {
+    const target = problemSubmissions[index];
+    if (target) navigate(`/student/submissions/${target.id}`);
+  };
 
   if (!submission) return <div className="p-8 text-center text-[var(--text-muted)]">Loading submission...</div>;
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="outline" size="sm" onClick={() => navigate('/student/submissions')}>
           <ArrowLeft className="w-4 h-4 mr-1.5" />
           Back to Submissions
         </Button>
-        <Link to={`/student/assessments/asm_01/question/${submission.questionId}`}>
-          <Button variant="primary" size="sm">
-            <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-            Retry in IDE
-          </Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Previous submitted problem"
+              disabled={problemIndex <= 0}
+              onClick={() => navigateToProblem(problemIndex - 1)}
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </Button>
+            <select
+              aria-label="Select submitted problem"
+              value={submission.questionId}
+              onChange={(event) => {
+                const index = problemSubmissions.findIndex((item) => item.questionId === event.target.value);
+                navigateToProblem(index);
+              }}
+              className="max-w-[240px] bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-lg px-2 py-1.5 text-xs text-[var(--text-primary)]"
+            >
+              {problemSubmissions.map((item) => (
+                <option key={item.questionId} value={item.questionId}>{item.questionTitle}</option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label="Next submitted problem"
+              disabled={problemIndex < 0 || problemIndex >= problemSubmissions.length - 1}
+              onClick={() => navigateToProblem(problemIndex + 1)}
+            >
+              <ChevronRight className="w-4 h-4" />
+            </Button>
+          </div>
+          <Link to={`/student/assessments/asm_01/question/${submission.questionId}`}>
+            <Button variant="primary" size="sm">
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              Retry in IDE
+            </Button>
+          </Link>
+        </div>
       </div>
 
       {/* Submission Overview Card */}
