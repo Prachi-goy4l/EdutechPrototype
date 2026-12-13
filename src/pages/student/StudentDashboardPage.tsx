@@ -3,19 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   Code2,
   CheckCircle2,
-  Clock,
   Flame,
   Award,
   ArrowUpRight,
   Play,
-  FileCode2,
-  Calendar,
-  Layers,
   ChevronRight,
   TrendingUp,
-  Radio,
-  Video,
-  Users,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -33,23 +26,18 @@ import { Badge } from '@/components/ui/Badge';
 import { assessmentService } from '@/services/assessmentService';
 import { submissionService } from '@/services/submissionService';
 import { assignmentService } from '@/services/assignmentService';
-import { useLiveClassStore } from '@/stores/useLiveClassStore';
+import { dashboardService, StudentDashboard } from '@/services/dashboardService';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { Assessment, Submission, Assignment } from '@/types';
 import { formatDate } from '@/lib/utils';
-
-export { StudentLiveClassesPage as StudentClassesPage } from './StudentLiveClassesPage';
 
 export const StudentDashboardPage: React.FC = () => {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const { getLiveClasses } = useLiveClassStore();
+  const [dashboard, setDashboard] = useState<StudentDashboard | null>(null);
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
-
-  const liveClasses = getLiveClasses();
-  const activeClass = liveClasses[0];
 
   useEffect(() => {
     async function load() {
@@ -58,9 +46,11 @@ export const StudentDashboardPage: React.FC = () => {
         submissionService.getSubmissions(),
         assignmentService.getAssignments(),
       ]);
+      const dashboardData = await dashboardService.getStudentDashboard().catch(() => null);
       setAssessments(as);
       setSubmissions(sb);
       setAssignments(ag);
+      setDashboard(dashboardData);
     }
     load();
   }, []);
@@ -77,44 +67,6 @@ export const StudentDashboardPage: React.FC = () => {
 
   return (
     <div className="space-y-8">
-      {/* Live Class In Session Alert Banner */}
-      {activeClass && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-[var(--bg-surface)] border border-rose-500/30 shadow-[var(--card-shadow)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
-            <div className="w-10 h-10 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center shrink-0">
-              <Radio className="w-5 h-5 text-rose-600 dark:text-rose-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <Badge variant="danger" size="sm" className="font-mono text-[10px]">
-                  🔴 LIVE IN SESSION
-                </Badge>
-                <span className="text-xs text-[var(--text-muted)] font-mono hidden sm:inline">
-                  {activeClass.batchName.split('(')[0]}
-                </span>
-              </div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)] mt-0.5">
-                {activeClass.title}
-              </h3>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">
-                Led by <span className="text-[var(--text-primary)] font-medium">{activeClass.instructorName}</span> • {activeClass.participants.length} peers connected
-              </p>
-            </div>
-          </div>
-
-          <Link to={`/student/live-class/${activeClass.id}`} className="shrink-0">
-            <Button
-              variant="danger"
-              size="md"
-              className="w-full sm:w-auto font-medium shadow-none"
-            >
-              <Play className="w-4 h-4 mr-2 fill-white" />
-              Join Live Class
-            </Button>
-          </Link>
-        </div>
-      )}
-
       {/* Welcome Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl shadow-[var(--card-shadow)]">
         <div className="space-y-1">
@@ -133,12 +85,6 @@ export const StudentDashboardPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <Link to="/student/classes">
-            <Button variant="outline" size="lg">
-              <Video className="w-4 h-4 mr-2 text-[var(--text-muted)]" />
-              Live Classes Hub
-            </Button>
-          </Link>
           <Link to="/student/assessments/asm_01/question/q_01">
             <Button variant="primary" size="lg" className="shadow-none">
               <Play className="w-4 h-4 mr-2" />
@@ -152,7 +98,7 @@ export const StudentDashboardPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Problems Solved"
-          value="142"
+          value={dashboard ? String(dashboard.stats.problemsSolved) : '142'}
           change="+12 this week"
           changeType="positive"
           icon={<Code2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}

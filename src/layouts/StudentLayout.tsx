@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
-  GraduationCap,
   FileCode2,
   FileText,
   Clock3,
@@ -52,7 +51,6 @@ export const StudentLayout: React.FC = () => {
   const getPageTitle = () => {
     const path = location.pathname;
     if (path.includes('/student/dashboard')) return 'Student Workspace';
-    if (path.includes('/student/classes')) return 'Enrolled Classes & Syllabus';
     if (path.includes('/student/assessments')) return 'Timed Coding Assessments';
     if (path.includes('/student/problem-library')) return 'Problem Library';
     if (path.includes('/student/assignments')) return 'Course Assignments & Labs';
@@ -141,16 +139,6 @@ export const StudentLayout: React.FC = () => {
           <NavLink to="/student/dashboard" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
             <LayoutDashboard className="w-4 h-4 text-[var(--text-muted)]" />
             <span>Overview</span>
-          </NavLink>
-
-          <NavLink to="/student/classes" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
-            <GraduationCap className="w-4 h-4 text-[var(--text-muted)]" />
-            <div className="flex items-center justify-between flex-1">
-              <span>Live Classes</span>
-              <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-rose-500/20 text-rose-600 dark:text-rose-300 border border-rose-500/30 font-mono font-bold animate-pulse">
-                🔴 LIVE
-              </span>
-            </div>
           </NavLink>
 
           <NavLink to="/student/assessments" onClick={() => setSidebarOpen(false)} className={navLinkClass}>
