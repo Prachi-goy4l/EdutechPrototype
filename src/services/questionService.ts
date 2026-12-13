@@ -1,5 +1,6 @@
 import { Question, QuestionType, Difficulty } from '@/types';
 import { INITIAL_QUESTIONS } from './mockData';
+import { apiRequest } from './api';
 
 export interface QuestionFilters {
   search?: string;
@@ -14,7 +15,19 @@ class QuestionService {
   private questions: Question[] = [...INITIAL_QUESTIONS];
 
   async getQuestions(filters?: QuestionFilters): Promise<Question[]> {
-    await new Promise((r) => setTimeout(r, 100));
+    try {
+      const params = new URLSearchParams();
+      if (filters?.search) params.set('search', filters.search);
+      if (filters?.topic) params.set('topic', filters.topic);
+      if (filters?.difficulty) params.set('difficulty', filters.difficulty);
+      if (filters?.status) params.set('status', filters.status);
+      const suffix = params.toString() ? `?${params.toString()}` : '';
+      const questions = await apiRequest<Question[]>(`/problems${suffix}`);
+      this.questions = questions;
+      return questions;
+    } catch {
+      await new Promise((r) => setTimeout(r, 100));
+    }
     let list = [...this.questions];
 
     if (filters) {
@@ -48,12 +61,25 @@ class QuestionService {
   }
 
   async getQuestionById(id: string): Promise<Question | undefined> {
-    await new Promise((r) => setTimeout(r, 60));
+    try {
+      return await apiRequest<Question>(`/problems/${encodeURIComponent(id)}`);
+    } catch {
+      await new Promise((r) => setTimeout(r, 60));
+    }
     return this.questions.find((q) => q.id === id || q.slug === id);
   }
 
   async createQuestion(data: Partial<Question>): Promise<Question> {
-    await new Promise((r) => setTimeout(r, 200));
+    try {
+      const question = await apiRequest<Question>('/problems', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      });
+      this.questions.unshift(question);
+      return question;
+    } catch {
+      await new Promise((r) => setTimeout(r, 200));
+    }
     const newQuestion: Question = {
       id: `q_${Date.now()}`,
       title: data.title || 'Untitled Problem',

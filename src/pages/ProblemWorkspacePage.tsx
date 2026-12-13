@@ -71,7 +71,12 @@ export const ProblemWorkspacePage: React.FC<ProblemWorkspacePageProps> = ({ role
       const visibleTests = submit
         ? problem.testCases
         : problem.testCases.filter((testCase) => !testCase.isHidden);
-      const response = await executionService.executeWithTestCases(activeCode, language, visibleTests);
+      const response = await executionService.executeCode({
+        code: activeCode,
+        language,
+        questionId: problem.id,
+        testCases: visibleTests,
+      });
       setResult(response);
 
       if (submit && role === 'STUDENT') {
