@@ -51,11 +51,10 @@ import { InstructorClassesPage } from '@/pages/instructor/InstructorClassesPage'
 import { InstructorChallengesPage } from '@/pages/instructor/InstructorChallengesPage';
 import { InstructorSubmissionsPage } from '@/pages/instructor/InstructorSubmissionsPage';
 import { InstructorEvaluationsPage } from '@/pages/instructor/InstructorEvaluationsPage';
-import {
-  InstructorAnnouncementsPage,
-  InstructorPerformancePage,
-  InstructorProfilePage,
-} from '@/pages/instructor/InstructorPartOneShells';
+import { InstructorAnnouncementsPage } from '@/pages/instructor/InstructorAnnouncementsPage';
+import { InstructorPerformancePage } from '@/pages/instructor/InstructorPerformancePage';
+import { InstructorProfilePage } from '@/pages/instructor/InstructorProfilePage';
+import { InstructorSettingsPage } from '@/pages/instructor/InstructorSettingsPage';
 import { InstructorQuestionCreateEditPage } from '@/pages/instructor/InstructorQuestionCreateEditPage';
 import { InstructorAssessmentsPage } from '@/pages/instructor/InstructorAssessmentsPage';
 import { InstructorAssessmentBuilderPage } from '@/pages/instructor/InstructorAssessmentBuilderPage';
@@ -66,10 +65,8 @@ import {
 } from '@/pages/instructor/InstructorAssignmentsPage';
 import {
   InstructorLiveSessionsPage,
-  InstructorAnalyticsPage,
   InstructorReportsPage,
   InstructorNotificationsPage,
-  InstructorSettingsPage,
 } from '@/pages/instructor/InstructorLiveSessionsPage';
 import { InstructorLiveClassroomPage } from '@/pages/instructor/InstructorLiveClassroomPage';
 import { InstructorInterviewsPage } from '@/pages/instructor/InstructorInterviewsPage';
@@ -224,7 +221,7 @@ export const AppRouter: React.FC = () => {
           <Route path="evaluations" element={<InstructorEvaluationsPage />} />
           <Route path="announcements" element={<InstructorAnnouncementsPage />} />
           <Route path="performance" element={<InstructorPerformancePage />} />
-          <Route path="analytics" element={<InstructorAnalyticsPage />} />
+          <Route path="analytics" element={<InstructorPerformancePage />} />
           <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="reports" element={<InstructorReportsPage />} />
           <Route path="notifications" element={<InstructorNotificationsPage />} />

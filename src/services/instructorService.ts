@@ -19,6 +19,65 @@ import { assignmentService } from './assignmentService';
 import { submissionService } from './submissionService';
 import { attendanceService } from './attendanceService';
 import { questionService } from './questionService';
+import { notificationService } from './notificationService';
+
+export interface InstructorAnnouncement {
+  id: string;
+  authorId: string;
+  authorName: string;
+  batchIds: string[];
+  batchNames: string[];
+  title: string;
+  message: string;
+  status: 'PUBLISHED' | 'SCHEDULED' | 'ARCHIVED';
+  publishAt: string;
+  createdAt: string;
+}
+
+export interface InstructorPreferences {
+  emailOnSubmission: boolean;
+  proctorChime: boolean;
+  announcementDigest: boolean;
+}
+
+export interface InstructorPerformanceOverview {
+  batches: Batch[];
+  batchMetrics: {
+    batchId: string;
+    batchCode: string;
+    batchName: string;
+    studentsCount: number;
+    avgScore: number;
+    assignmentCompletionRate: number;
+    acceptanceRate: number;
+    submissionsCount: number;
+  }[];
+  studentMetrics: {
+    studentId: string;
+    name: string;
+    email: string;
+    batchNames: string[];
+    avgScore: number;
+    assignmentsCompleted: number;
+    totalAssignments: number;
+    codeSubmissions: number;
+    acceptedSubmissions: number;
+  }[];
+  scoreDistribution: { bucket: string; count: number }[];
+  topicBreakdown: { topic: string; avgScore: number; attempts: number; acceptanceRate: number }[];
+  languageStats: { language: string; count: number; acceptanceRate: number }[];
+  summary: {
+    classAverage: number;
+    assignmentCompletionRate: number;
+    acceptanceRate: number;
+    totalProblemsSolved: number;
+    totalSubmissions: number;
+  };
+  dataSource: 'supabase' | 'local';
+}
+
+const localAnnouncementsStore: InstructorAnnouncement[] = [];
+const PREFS_STORAGE_KEY = 'codepulse_instructor_preferences';
 
 export interface InstructorBatchDetails extends Batch {
   departmentName: string;
@@ -1406,6 +1465,407 @@ class InstructorService {
       manualMarks,
     });
     return updated;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 11: Student Performance Analytics (Instructor-Scoped)
+  // ---------------------------------------------------------------------------
+  async getPerformanceAnalytics(
+    instructor: User,
+    batchFilterId: string = 'ALL'
+  ): Promise<InstructorPerformanceOverview> {
+    const [ctx, batchesRes, qRes] = await Promise.all([
+      fetchAssignedContext(instructor),
+      this.getAssignedBatches(instructor),
+      this.getScopedQuestions(instructor),
+    ]);
+
+    const batches = batchesRes.batches;
+    const filteredBatches =
+      batchFilterId === 'ALL' ? batches : batches.filter((b) => b.id === batchFilterId);
+    const activeBatchIds = new Set(filteredBatches.map((b) => b.id));
+
+    const scopedStudents = ctx.students.filter((st) =>
+      (st.batchIds || []).some((bid) => activeBatchIds.has(bid))
+    );
+    const scopedStudentIds = new Set(scopedStudents.map((s) => s.id));
+
+    const scopedSubs = ctx.submissions.filter(
+      (s) =>
+        (s.batchId && activeBatchIds.has(s.batchId)) ||
+        scopedStudentIds.has(s.studentId)
+    );
+
+    const scopedAssignments = ctx.assignments.filter((a) => activeBatchIds.has(a.batchId));
+    const scopedAsgIds = new Set(scopedAssignments.map((a) => a.id));
+    const scopedAsgSubs = ctx.assignmentSubmissions.filter(
+      (s) => scopedAsgIds.has(s.assignmentId) && scopedStudentIds.has(s.studentId)
+    );
+
+    const batchMetrics = filteredBatches.map((b) => {
+      const bStudentIds = new Set(b.enrolledStudents.map((s) => s.id));
+      const bSubs = scopedSubs.filter(
+        (s) => s.batchId === b.id || bStudentIds.has(s.studentId)
+      );
+      const bAsgs = ctx.assignments.filter((a) => a.batchId === b.id);
+      const bAsgIds = new Set(bAsgs.map((a) => a.id));
+      const bAsgSubs = ctx.assignmentSubmissions.filter((s) => bAsgIds.has(s.assignmentId));
+
+      const expectedAsgTurnIns = bAsgs.length * Math.max(1, b.enrolledStudents.length);
+      const assignmentCompletionRate =
+        bAsgs.length > 0 && b.enrolledStudents.length > 0
+          ? Math.min(100, Math.round((bAsgSubs.length / expectedAsgTurnIns) * 100))
+          : 0;
+
+      const acceptedCount = bSubs.filter((s) => s.status === 'ACCEPTED').length;
+      const acceptanceRate =
+        bSubs.length > 0 ? Math.round((acceptedCount / bSubs.length) * 100) : 0;
+
+      return {
+        batchId: b.id,
+        batchCode: b.code,
+        batchName: b.name,
+        studentsCount: b.enrolledStudents.length || b.studentCount,
+        avgScore: b.avgPerformanceScore,
+        assignmentCompletionRate,
+        acceptanceRate,
+        submissionsCount: bSubs.length,
+      };
+    });
+
+    const batchNameMap = new Map(batches.map((b) => [b.id, b.name]));
+
+    const studentMetrics = scopedStudents.map((st) => {
+      const stBatchIds = (st.batchIds || []).filter((bid) => activeBatchIds.has(bid));
+      const stSubs = scopedSubs.filter((s) => s.studentId === st.id);
+      const stAsgCount = scopedAssignments.filter((a) => stBatchIds.includes(a.batchId)).length;
+      const stAsgSubs = scopedAsgSubs.filter((s) => s.studentId === st.id);
+      const acceptedCount = stSubs.filter((s) => s.status === 'ACCEPTED').length;
+
+      const avgScore =
+        stSubs.length > 0
+          ? Math.round(
+              stSubs.reduce(
+                (sum, s) => sum + (s.maxScore > 0 ? (s.score / s.maxScore) * 100 : 0),
+                0
+              ) / stSubs.length
+            )
+          : st.performanceScore ?? 0;
+
+      return {
+        studentId: st.id,
+        name: st.name,
+        email: st.email,
+        batchNames: stBatchIds.map((bid) => batchNameMap.get(bid) || bid),
+        avgScore,
+        assignmentsCompleted: stAsgSubs.length,
+        totalAssignments: stAsgCount,
+        codeSubmissions: stSubs.length,
+        acceptedSubmissions: acceptedCount,
+      };
+    });
+
+    const buckets = { '90-100%': 0, '75-89%': 0, '60-74%': 0, '<60%': 0 };
+    studentMetrics.forEach((m) => {
+      if (m.avgScore >= 90) buckets['90-100%'] += 1;
+      else if (m.avgScore >= 75) buckets['75-89%'] += 1;
+      else if (m.avgScore >= 60) buckets['60-74%'] += 1;
+      else buckets['<60%'] += 1;
+    });
+    const scoreDistribution = Object.entries(buckets).map(([bucket, count]) => ({ bucket, count }));
+
+    const questionTopicMap = new Map(qRes.questions.map((q) => [q.id, q.topic]));
+    const topicAgg = new Map<string, { scoreSum: number; total: number; accepted: number }>();
+    scopedSubs.forEach((sub) => {
+      const topic = questionTopicMap.get(sub.questionId) || 'General Coding';
+      const curr = topicAgg.get(topic) || { scoreSum: 0, total: 0, accepted: 0 };
+      const pct = sub.maxScore > 0 ? (sub.score / sub.maxScore) * 100 : 0;
+      curr.scoreSum += pct;
+      curr.total += 1;
+      if (sub.status === 'ACCEPTED') curr.accepted += 1;
+      topicAgg.set(topic, curr);
+    });
+
+    const topicBreakdown = Array.from(topicAgg.entries())
+      .map(([topic, agg]) => ({
+        topic,
+        avgScore: Math.round(agg.scoreSum / agg.total),
+        attempts: agg.total,
+        acceptanceRate: Math.round((agg.accepted / agg.total) * 100),
+      }))
+      .sort((a, b) => b.avgScore - a.avgScore);
+
+    const langAgg = new Map<string, { count: number; accepted: number }>();
+    scopedSubs.forEach((sub) => {
+      const lang = sub.language.toUpperCase();
+      const curr = langAgg.get(lang) || { count: 0, accepted: 0 };
+      curr.count += 1;
+      if (sub.status === 'ACCEPTED') curr.accepted += 1;
+      langAgg.set(lang, curr);
+    });
+    const languageStats = Array.from(langAgg.entries()).map(([language, agg]) => ({
+      language,
+      count: agg.count,
+      acceptanceRate: Math.round((agg.accepted / agg.count) * 100),
+    }));
+
+    const classAverage =
+      studentMetrics.length > 0
+        ? Math.round(
+            studentMetrics.reduce((sum, s) => sum + s.avgScore, 0) / studentMetrics.length
+          )
+        : 0;
+
+    const totalExpectedAsgs = studentMetrics.reduce((sum, s) => sum + s.totalAssignments, 0);
+    const totalDoneAsgs = studentMetrics.reduce((sum, s) => sum + s.assignmentsCompleted, 0);
+    const assignmentCompletionRate =
+      totalExpectedAsgs > 0 ? Math.min(100, Math.round((totalDoneAsgs / totalExpectedAsgs) * 100)) : 0;
+
+    const totalAccepted = scopedSubs.filter((s) => s.status === 'ACCEPTED').length;
+    const acceptanceRate =
+      scopedSubs.length > 0 ? Math.round((totalAccepted / scopedSubs.length) * 100) : 0;
+
+    return {
+      batches,
+      batchMetrics,
+      studentMetrics,
+      scoreDistribution,
+      topicBreakdown,
+      languageStats,
+      summary: {
+        classAverage,
+        assignmentCompletionRate,
+        acceptanceRate,
+        totalProblemsSolved: totalAccepted,
+        totalSubmissions: scopedSubs.length,
+      },
+      dataSource: ctx.dataSource,
+    };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 12: Announcements & Communication (Instructor-Scoped)
+  // ---------------------------------------------------------------------------
+  async getAnnouncements(instructor: User): Promise<{
+    announcements: InstructorAnnouncement[];
+    batches: Batch[];
+    dataSource: 'supabase' | 'local';
+  }> {
+    const { batches, dataSource } = await this.getAssignedBatches(instructor);
+    const batchNameMap = new Map(batches.map((b) => [b.id, b.name]));
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { data, error } = await supabase
+        .from('announcements')
+        .select('*')
+        .eq('author_id', instructor.id)
+        .order('created_at', { ascending: false });
+
+      if (!error && Array.isArray(data)) {
+        const mapped: InstructorAnnouncement[] = data.map((a: any) => ({
+          id: a.id,
+          authorId: a.author_id,
+          authorName: a.author_name,
+          batchIds: a.batch_ids || [],
+          batchNames: (a.batch_ids || []).map((bid: string) => batchNameMap.get(bid) || bid),
+          title: a.title,
+          message: a.message,
+          status: a.status,
+          publishAt: a.publish_at,
+          createdAt: a.created_at,
+        }));
+        return { announcements: mapped, batches, dataSource: 'supabase' };
+      }
+    }
+
+    const scoped = localAnnouncementsStore.filter((a) => a.authorId === instructor.id);
+    return { announcements: scoped, batches, dataSource };
+  }
+
+  async createAnnouncement(
+    instructor: User,
+    payload: {
+      title: string;
+      message: string;
+      batchIds: string[];
+      status: 'PUBLISHED' | 'SCHEDULED';
+      publishAt?: string;
+      notifyStudents?: boolean;
+    }
+  ): Promise<InstructorAnnouncement> {
+    const { batches } = await this.getAssignedBatches(instructor);
+    const batchMap = new Map(batches.map((b) => [b.id, b.name]));
+    const validBatchIds = payload.batchIds.filter((id) => batchMap.has(id));
+    if (validBatchIds.length === 0) {
+      throw new Error('Select at least one assigned batch for this announcement.');
+    }
+
+    const id = `ann_${Date.now()}`;
+    const nowIso = new Date().toISOString();
+    const publishAtIso = payload.publishAt ? new Date(payload.publishAt).toISOString() : nowIso;
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('announcements').insert({
+        id,
+        author_id: instructor.id,
+        author_name: instructor.name,
+        batch_ids: validBatchIds,
+        title: payload.title.trim(),
+        message: payload.message.trim(),
+        status: payload.status,
+        publish_at: publishAtIso,
+      });
+      if (error) throw new Error(error.message);
+    }
+
+    const created: InstructorAnnouncement = {
+      id,
+      authorId: instructor.id,
+      authorName: instructor.name,
+      batchIds: validBatchIds,
+      batchNames: validBatchIds.map((bid) => batchMap.get(bid) || bid),
+      title: payload.title.trim(),
+      message: payload.message.trim(),
+      status: payload.status,
+      publishAt: publishAtIso,
+      createdAt: nowIso,
+    };
+
+    localAnnouncementsStore.unshift(created);
+
+    if (payload.status === 'PUBLISHED' && payload.notifyStudents !== false) {
+      await notificationService.sendBroadcast({
+        title: `[Announcement] ${created.title}`,
+        message: `${created.message} (${created.batchNames.join(', ')})`,
+        type: 'SYSTEM',
+        role: 'STUDENT',
+      });
+    }
+
+    await this.logAudit(instructor, 'CREATE_ANNOUNCEMENT', 'announcement', id, {
+      batchIds: validBatchIds,
+      status: payload.status,
+    });
+    return created;
+  }
+
+  async updateAnnouncement(
+    instructor: User,
+    id: string,
+    updates: Partial<InstructorAnnouncement>
+  ): Promise<void> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const dbUpdates: Record<string, unknown> = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.message !== undefined) dbUpdates.message = updates.message;
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.batchIds !== undefined) dbUpdates.batch_ids = updates.batchIds;
+      if (updates.publishAt !== undefined) dbUpdates.publish_at = updates.publishAt;
+      const { error } = await supabase.from('announcements').update(dbUpdates).eq('id', id);
+      if (error) throw new Error(error.message);
+    }
+
+    const idx = localAnnouncementsStore.findIndex((a) => a.id === id);
+    if (idx >= 0) {
+      localAnnouncementsStore[idx] = { ...localAnnouncementsStore[idx], ...updates };
+    }
+    await this.logAudit(instructor, 'UPDATE_ANNOUNCEMENT', 'announcement', id, {
+      status: updates.status,
+    });
+  }
+
+  async deleteAnnouncement(instructor: User, id: string): Promise<void> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('announcements').delete().eq('id', id);
+      if (error) throw new Error(error.message);
+    }
+    const idx = localAnnouncementsStore.findIndex((a) => a.id === id);
+    if (idx >= 0) localAnnouncementsStore.splice(idx, 1);
+    await this.logAudit(instructor, 'DELETE_ANNOUNCEMENT', 'announcement', id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 13: Instructor Profile Editing
+  // ---------------------------------------------------------------------------
+  async updateInstructorProfile(
+    instructor: User,
+    updates: { name: string; phone?: string; bio?: string; avatar?: string; designation?: string }
+  ): Promise<void> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          name: updates.name.trim(),
+          phone: updates.phone?.trim() || null,
+          bio: updates.bio?.trim() || null,
+          avatar: updates.avatar?.trim() || '',
+          designation: updates.designation?.trim() || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', instructor.id);
+      if (error) throw new Error(error.message);
+    }
+
+    await this.logAudit(instructor, 'UPDATE_PROFILE', 'profile', instructor.id);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 14: Instructor Preferences
+  // ---------------------------------------------------------------------------
+  async getPreferences(instructor: User): Promise<InstructorPreferences> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { data } = await supabase
+        .from('instructor_preferences')
+        .select('*')
+        .eq('user_id', instructor.id)
+        .maybeSingle();
+
+      if (data) {
+        return {
+          emailOnSubmission: Boolean(data.email_on_submission),
+          proctorChime: Boolean(data.proctor_chime),
+          announcementDigest: Boolean(data.announcement_digest),
+        };
+      }
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = localStorage.getItem(`${PREFS_STORAGE_KEY}_${instructor.id}`);
+        if (raw) return JSON.parse(raw);
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    return {
+      emailOnSubmission: true,
+      proctorChime: true,
+      announcementDigest: true,
+    };
+  }
+
+  async savePreferences(instructor: User, prefs: InstructorPreferences): Promise<void> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('instructor_preferences').upsert({
+        user_id: instructor.id,
+        email_on_submission: prefs.emailOnSubmission,
+        proctor_chime: prefs.proctorChime,
+        announcement_digest: prefs.announcementDigest,
+        updated_at: new Date().toISOString(),
+      });
+      if (error) throw new Error(error.message);
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.setItem(`${PREFS_STORAGE_KEY}_${instructor.id}`, JSON.stringify(prefs));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+
+    await this.logAudit(instructor, 'UPDATE_PREFERENCES', 'instructor_preferences', instructor.id);
   }
 }
 

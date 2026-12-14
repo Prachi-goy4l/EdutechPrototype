@@ -405,90 +405,117 @@ export const InstructorLiveSessionsPage: React.FC = () => {
   );
 };
 
-export const InstructorAnalyticsPage: React.FC = () => {
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Batch Performance Analytics</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Deep-dive student comprehension across specific algorithm topics.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        <Card className="p-5 space-y-2">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">Class Average</span>
-          <p className="text-3xl font-bold text-[var(--text-primary)] font-mono">88.4%</p>
-          <p className="text-xs text-[var(--text-muted)]">+4.2% higher than curriculum baseline</p>
-        </Card>
-        <Card className="p-5 space-y-2">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">Top Problem Topic</span>
-          <p className="text-3xl font-bold text-emerald-500 dark:text-emerald-400 font-mono">HashMaps</p>
-          <p className="text-xs text-[var(--text-muted)]">96% first-pass acceptance rate</p>
-        </Card>
-        <Card className="p-5 space-y-2">
-          <span className="text-xs font-semibold text-[var(--text-muted)]">Needs Review Topic</span>
-          <p className="text-3xl font-bold text-amber-500 dark:text-amber-400 font-mono">Graph DP</p>
-          <p className="text-xs text-[var(--text-muted)]">64% acceptance on memoization tests</p>
-        </Card>
-      </div>
-    </div>
-  );
-};
-
 export const InstructorReportsPage: React.FC = () => {
-  return (
-    <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Instructor Gradebooks & Reports</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Download CSV summaries of tests, attendance records, and student submission code archives.
-        </p>
-      </div>
-      <Card className="p-6 text-xs text-[var(--text-secondary)]">
-        <p>Cohort 2025-A Full Gradebook is ready for export.</p>
-        <Button variant="primary" size="sm" className="mt-4" onClick={() => alert('Exporting CSV gradebook...')}>
-          Download Gradebook CSV
-        </Button>
-      </Card>
-    </div>
-  );
-};
+  const { user } = useAuthStore();
+  const [exporting, setExporting] = useState(false);
 
-export const InstructorNotificationsPage: React.FC = () => {
+  const handleDownloadGradebook = async () => {
+    if (!user) return;
+    setExporting(true);
+    try {
+      const overview = await instructorService.getPerformanceAnalytics(user, 'ALL');
+      const headers = [
+        'Student Name',
+        'Email',
+        'Assigned Batches',
+        'Average Score (%)',
+        'Assignments Completed',
+        'Total Assignments',
+        'Accepted Submissions',
+        'Total Code Submissions',
+      ];
+      const rows = overview.studentMetrics.map((s) => [
+        `"${s.name.replace(/"/g, '""')}"`,
+        `"${s.email}"`,
+        `"${s.batchNames.join('; ').replace(/"/g, '""')}"`,
+        s.avgScore,
+        s.assignmentsCompleted,
+        s.totalAssignments,
+        s.acceptedSubmissions,
+        s.codeSubmissions,
+      ]);
+      const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `instructor_gradebook_${new Date().toISOString().split('T')[0]}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Instructor Notifications</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-muted)] mt-0.5">
-          Submission alerts, proctor violation notifications, and student questions.
+        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
+          Instructor Gradebooks & Reports
+        </h2>
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+          Download real-time CSV summaries of student scores, assignment completion, and coding submissions across your assigned batches.
         </p>
       </div>
-      <Card className="p-4 space-y-3 text-xs">
-        <div className="p-3 bg-[var(--bg-muted)]/50 rounded-lg border border-[var(--border-default)]">
-          <span className="font-bold text-[var(--text-primary)] block">Assessment Submission</span>
-          <p className="text-[var(--text-muted)]">Alex Turner completed DSA Mid-Term Exam (Score: 92/100).</p>
+      <Card className="p-6 text-xs text-[var(--text-secondary)] space-y-4">
+        <p>Export a complete gradebook snapshot scoped strictly to students enrolled in your assigned batches.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="primary" size="sm" onClick={handleDownloadGradebook} isLoading={exporting}>
+            <Download className="w-3.5 h-3.5 mr-1.5" />
+            Download Scoped Gradebook CSV
+          </Button>
+          <Link to="/instructor/performance">
+            <Button variant="outline" size="sm">
+              Open Performance Charts
+              <ArrowRight className="w-3.5 h-3.5 ml-1.5" />
+            </Button>
+          </Link>
         </div>
       </Card>
     </div>
   );
 };
 
-export const InstructorSettingsPage: React.FC = () => {
+export const InstructorNotificationsPage: React.FC = () => {
+  const [items, setItems] = useState<{ id: string; title: string; message: string; createdAt: string }[]>([]);
+
+  useEffect(() => {
+    import('@/services/notificationService').then((m) =>
+      m.notificationService.getNotifications('INSTRUCTOR').then(setItems)
+    );
+  }, []);
+
   return (
-    <div className="space-y-6 max-w-xl">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Faculty Preferences</h2>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
+            Instructor Notifications
+          </h2>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+            Submission alerts, proctor violation notifications, and student inquiries.
+          </p>
+        </div>
+        <Link to="/instructor/announcements">
+          <Button variant="outline" size="sm">
+            Manage Announcements
+          </Button>
+        </Link>
       </div>
-      <Card className="p-6 space-y-4 text-xs">
-        <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-          <input type="checkbox" defaultChecked className="rounded accent-purple-500" />
-          Email me when a student submits an assessment
-        </label>
-        <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-          <input type="checkbox" defaultChecked className="rounded accent-purple-500" />
-          Real-time audible chime on proctor violation
-        </label>
+      <Card className="p-4 space-y-3 text-xs">
+        {items.length === 0 ? (
+          <p className="p-4 text-center text-[var(--text-muted)]">No notifications at the moment.</p>
+        ) : (
+          items.map((n) => (
+            <div
+              key={n.id}
+              className="p-3.5 bg-[var(--bg-surface-secondary)] rounded-xl border border-[var(--border-default)]"
+            >
+              <span className="font-bold text-[var(--text-primary)] block">{n.title}</span>
+              <p className="text-[var(--text-secondary)] mt-0.5">{n.message}</p>
+            </div>
+          ))
+        )}
       </Card>
     </div>
   );
