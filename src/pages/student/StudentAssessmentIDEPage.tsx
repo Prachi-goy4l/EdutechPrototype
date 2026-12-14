@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { useThemeStore } from '@/stores/useThemeStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { questionService } from '@/services/questionService';
 import { assessmentService } from '@/services/assessmentService';
 import { executionService, CodeExecutionResponse } from '@/services/executionService';
@@ -158,11 +159,12 @@ export const StudentAssessmentIDEPage: React.FC = () => {
         currentQuestion.testCases
       );
       setExecutionResult(res);
+      const currentUser = useAuthStore.getState().user;
       await submissionService.createSubmission({
-        studentId: 'usr-student-01',
-        studentName: 'Alex Turner',
-        studentEmail: 'alex.turner@student.codepulse.io',
-        assessmentId: assessment?.id || 'asm-01',
+        studentId: currentUser?.id || '',
+        studentName: currentUser?.name || '',
+        studentEmail: currentUser?.email || '',
+        assessmentId: assessment?.id || '',
         assessmentTitle: assessment?.title || 'Coding Assessment',
         questionId: currentQuestion.id,
         questionTitle: currentQuestion.title,

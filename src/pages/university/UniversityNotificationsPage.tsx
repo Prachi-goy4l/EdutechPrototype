@@ -23,26 +23,7 @@ interface Directive {
   issuedBy: string;
 }
 
-const INITIAL_DIRECTIVES: Directive[] = [
-  {
-    id: 'dir_01',
-    title: 'Standardized ABET Midterm Assessment Scheduling Directive',
-    scope: 'ALL COLLEGES (ACET, AIAC, SSCA)',
-    type: 'DIRECTIVE',
-    date: 'Aug 24, 2025',
-    content: 'All constituent colleges are mandated to conduct the Fall 2025 Midterm coding evaluation between Sept 10 - Sept 15 under strict AI proctoring protocols.',
-    issuedBy: 'Office of the Chancellor',
-  },
-  {
-    id: 'dir_02',
-    title: 'Judge0 Sandbox Engine Upgrade & C++20 Runtime Deployment',
-    scope: 'ACET & AIAC',
-    type: 'MEMO',
-    date: 'Aug 20, 2025',
-    content: 'The university cloud compute cluster has updated sandboxes to GCC 13 and Python 3.12 with 256MB memory boundaries per process container.',
-    issuedBy: 'University IT & Systems Directorate',
-  },
-];
+const INITIAL_DIRECTIVES: Directive[] = [];
 
 export const UniversityNotificationsPage: React.FC = () => {
   const [directives, setDirectives] = useState<Directive[]>(INITIAL_DIRECTIVES);

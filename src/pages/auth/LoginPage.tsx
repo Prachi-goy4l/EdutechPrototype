@@ -1,69 +1,87 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   CodeXml,
-  Building2,
-  School,
-  Network,
-  GraduationCap,
-  Code2,
   ArrowRight,
   Lock,
   Mail,
   Sun,
   Moon,
+  User as UserIcon,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
-import { useAuthStore, MOCK_USERS, ALL_DEMO_ACCOUNTS } from '@/stores/useAuthStore';
+import { useAuthStore } from '@/stores/useAuthStore';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { UserRole } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 
+function routeForUser(role: UserRole) {
+  if (role === 'UNIVERSITY_ADMIN') return '/university/dashboard';
+  if (role === 'DEPARTMENT_COORDINATOR' || role === 'ADMIN' || role === 'COLLEGE') {
+    return '/coordinator/dashboard';
+  }
+  if (role === 'INSTRUCTOR') return '/instructor/dashboard';
+  return '/student/dashboard';
+}
+
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login } = useAuthStore();
+  const { user, isAuthenticated, login, signUp, loginWithGoogle } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
-  const [email, setEmail] = useState('alex.turner@student.eng.codepulse.edu');
-  const [password, setPassword] = useState('••••••••••••');
-  const [selectedRole, setSelectedRole] = useState<UserRole>('STUDENT');
+
+  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
 
-  const routeForUser = (role: UserRole) => {
-    if (role === 'UNIVERSITY_ADMIN') return '/university/dashboard';
-    if (role === 'DEPARTMENT_COORDINATOR' || role === 'ADMIN' || role === 'COLLEGE') {
-      return '/coordinator/dashboard';
+  useEffect(() => {
+    if (isAuthenticated && user) {
+      navigate(routeForUser(user.role), { replace: true });
     }
-    if (role === 'INSTRUCTOR') return '/instructor/dashboard';
-    return '/student/dashboard';
-  };
+  }, [isAuthenticated, user, navigate]);
 
-  const handleLogin = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMessage(null);
+    setInfoMessage(null);
     setIsLoading(true);
     try {
-      const user = await login(selectedRole, email);
-      navigate(routeForUser(user.role));
+      if (mode === 'signin') {
+        const loggedInUser = await login(email, password);
+        navigate(routeForUser(loggedInUser.role), { replace: true });
+      } else {
+        const result = await signUp(fullName, email, password);
+        if (result.needsEmailConfirmation) {
+          setInfoMessage('Account created! Please check your email inbox to confirm your account before signing in.');
+          setMode('signin');
+        } else if (result.user) {
+          navigate(routeForUser(result.user.role), { replace: true });
+        }
+      }
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Authentication failed. Please verify your credentials.');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleQuickDemoLogin = async (role: UserRole) => {
-    setSelectedRole(role);
-    const demoUser = MOCK_USERS[role] || ALL_DEMO_ACCOUNTS[8];
-    setEmail(demoUser.email);
-    setIsLoading(true);
+  const handleGoogleSignIn = async () => {
+    setErrorMessage(null);
+    setInfoMessage(null);
     try {
-      const user = await login(role, demoUser.email);
-      navigate(routeForUser(user.role));
-    } finally {
-      setIsLoading(false);
+      await loginWithGoogle();
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Unable to start Google Sign-In.');
     }
   };
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-center py-12 sm:px-6 lg:px-8 relative overflow-hidden transition-colors duration-200">
-      {/* Theme Toggle in top right */}
       <div className="absolute top-4 right-4 z-20">
         <button
           onClick={toggleTheme}
@@ -75,7 +93,7 @@ export const LoginPage: React.FC = () => {
         </button>
       </div>
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center z-10">
+      <div className="sm:mx-auto sm:w-full sm:max-w-md text-center z-10 px-4">
         <div className="inline-flex p-3 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] text-[var(--text-primary)] shadow-sm mb-4">
           <CodeXml className="w-8 h-8" />
         </div>
@@ -83,89 +101,75 @@ export const LoginPage: React.FC = () => {
           CodePulse Academy
         </h2>
         <p className="mt-1.5 text-xs sm:text-sm text-[var(--text-secondary)]">
-          University & Multi-Campus Academic LMS & Assessment Engine
+          Academic LMS & Coding Assessment Platform
         </p>
       </div>
 
-      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-lg px-4 sm:px-0 z-10">
-        {/* Quick Demo Switcher Card */}
-        <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 shadow-[var(--card-shadow)]">
-          <div className="mb-5">
-            <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
-              Select Demo Role to Instant Login:
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin('UNIVERSITY_ADMIN')}
-                className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  selectedRole === 'UNIVERSITY_ADMIN'
-                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-300 ring-1 ring-amber-500/30'
-                    : 'bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Building2 className="w-4 h-4 text-amber-500" />
-                <span>Univ Admin</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin('COLLEGE')}
-                className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  selectedRole === 'COLLEGE'
-                    ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-600 dark:text-indigo-300 ring-1 ring-indigo-500/30'
-                    : 'bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <School className="w-4 h-4 text-indigo-500" />
-                <span>College Dean</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin('DEPARTMENT_COORDINATOR')}
-                className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  selectedRole === 'DEPARTMENT_COORDINATOR' || selectedRole === 'ADMIN'
-                    ? 'bg-purple-500/10 border-purple-500/30 text-purple-600 dark:text-purple-300 ring-1 ring-purple-500/30'
-                    : 'bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Network className="w-4 h-4 text-purple-500" />
-                <span>Coordinator</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin('INSTRUCTOR')}
-                className={`flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  selectedRole === 'INSTRUCTOR'
-                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-300 ring-1 ring-blue-500/30'
-                    : 'bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <GraduationCap className="w-4 h-4 text-blue-500" />
-                <span>Instructor</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin('STUDENT')}
-                className={`col-span-2 sm:col-span-2 flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  selectedRole === 'STUDENT'
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-300 ring-1 ring-emerald-500/30'
-                    : 'bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Code2 className="w-4 h-4 text-emerald-500" />
-                <span>Student Portal</span>
-              </button>
-            </div>
+      <div className="mt-8 sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0 z-10">
+        <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 shadow-[var(--card-shadow)] space-y-5">
+          {/* Mode Tabs */}
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[var(--bg-surface-secondary)] border border-[var(--border-default)]">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setErrorMessage(null);
+              }}
+              className={`py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                mode === 'signin'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signup');
+                setErrorMessage(null);
+              }}
+              className={`py-2 text-xs font-semibold rounded-lg transition cursor-pointer ${
+                mode === 'signup'
+                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-xs'
+                  : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Create Account
+            </button>
           </div>
 
-          <form onSubmit={handleLogin} className="space-y-4 pt-2 border-t border-[var(--border-default)]">
+          {errorMessage && (
+            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-600 dark:text-rose-400 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{errorMessage}</span>
+            </div>
+          )}
+
+          {infoMessage && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-600 dark:text-emerald-400 flex items-start gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>{infoMessage}</span>
+            </div>
+          )}
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {mode === 'signup' && (
+              <Input
+                label="Full name"
+                type="text"
+                placeholder="Enter your full name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                icon={<UserIcon className="w-4 h-4 text-[var(--text-muted)]" />}
+                required
+              />
+            )}
+
             <Input
               label="Email address"
               type="email"
+              placeholder="you@institution.edu"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               icon={<Mail className="w-4 h-4 text-[var(--text-muted)]" />}
@@ -175,43 +179,56 @@ export const LoginPage: React.FC = () => {
             <Input
               label="Password"
               type="password"
+              placeholder="Enter your password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               icon={<Lock className="w-4 h-4 text-[var(--text-muted)]" />}
               required
             />
 
-            <div className="flex items-center justify-between text-xs">
-              <label className="flex items-center gap-2 text-[var(--text-secondary)] cursor-pointer">
-                <input
-                  type="checkbox"
-                  defaultChecked
-                  className="rounded bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-primary)] focus:ring-0 cursor-pointer"
-                />
-                Remember session
-              </label>
-              <Link
-                to="/forgot-password"
-                className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
-              >
-                Forgot password?
-              </Link>
-            </div>
+            {mode === 'signin' && (
+              <div className="flex items-center justify-end text-xs">
+                <Link
+                  to="/forgot-password"
+                  className="text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+            )}
 
             <Button
               type="submit"
               variant="primary"
               size="lg"
               isLoading={isLoading}
-              className="w-full mt-2"
+              className="w-full"
             >
-              Sign In to Portal
+              {mode === 'signin' ? 'Sign In' : 'Create Account'}
               <ArrowRight className="w-4 h-4 ml-1.5" />
             </Button>
           </form>
 
-          <div className="mt-5 text-center text-xs text-[var(--text-muted)]">
-            Protected by CodePulse Multi-Campus SSO & Hierarchy RBAC.
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-[var(--border-default)]" />
+            <span className="shrink mx-3 text-[11px] uppercase tracking-wider text-[var(--text-muted)]">
+              or
+            </span>
+            <div className="flex-grow border-t border-[var(--border-default)]" />
+          </div>
+
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            onClick={handleGoogleSignIn}
+            className="w-full"
+          >
+            Continue with Google
+          </Button>
+
+          <div className="text-center text-[11px] text-[var(--text-muted)]">
+            Authenticated via Supabase Auth & Row-Level Security.
           </div>
         </div>
       </div>
@@ -220,8 +237,25 @@ export const LoginPage: React.FC = () => {
 };
 
 export const ForgotPasswordPage: React.FC = () => {
+  const { resetPassword } = useAuthStore();
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setLoading(true);
+    try {
+      await resetPassword(email);
+      setSubmitted(true);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to send reset link.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
@@ -229,13 +263,19 @@ export const ForgotPasswordPage: React.FC = () => {
         <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 shadow-[var(--card-shadow)]">
           <h2 className="text-xl font-bold text-[var(--text-primary)] mb-1">Reset Password</h2>
           <p className="text-xs text-[var(--text-secondary)] mb-6">
-            Enter your registered email address and we'll send a password recovery token.
+            Enter your registered email address and we'll send a password recovery link.
           </p>
+
+          {error && (
+            <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-600 dark:text-rose-400">
+              {error}
+            </div>
+          )}
 
           {submitted ? (
             <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-xs text-emerald-600 dark:text-emerald-300">
               <p className="font-semibold mb-1">Reset link dispatched</p>
-              <p>Check your email for the reset instructions. (Mock token: cp-reset-8849)</p>
+              <p>Check your inbox for password recovery instructions.</p>
               <div className="mt-4">
                 <Link to="/login" className="text-[var(--text-primary)] hover:underline font-semibold">
                   Return to Sign In
@@ -243,22 +283,16 @@ export const ForgotPasswordPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setSubmitted(true);
-              }}
-              className="space-y-4"
-            >
+            <form onSubmit={handleReset} className="space-y-4">
               <Input
                 label="Email address"
                 type="email"
-                placeholder="you@codepulse.io"
+                placeholder="you@institution.edu"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 required
               />
-              <Button type="submit" variant="primary" className="w-full">
+              <Button type="submit" variant="primary" isLoading={loading} className="w-full">
                 Send Recovery Link
               </Button>
               <div className="text-center">
@@ -275,13 +309,42 @@ export const ForgotPasswordPage: React.FC = () => {
 };
 
 export const ResetPasswordPage: React.FC = () => {
+  const { updatePassword } = useAuthStore();
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [done, setDone] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const handleUpdate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      await updatePassword(password);
+      setDone(true);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to update password.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] flex flex-col justify-center py-12 sm:px-6 lg:px-8">
       <div className="sm:mx-auto sm:w-full sm:max-w-md px-4 sm:px-0">
         <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 shadow-[var(--card-shadow)]">
           <h2 className="text-xl font-bold text-[var(--text-primary)] mb-1">Set New Password</h2>
           <p className="text-xs text-[var(--text-secondary)] mb-6">Create a strong password for your account.</p>
+          {error && (
+            <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-600 dark:text-rose-400">
+              {error}
+            </div>
+          )}
           {done ? (
             <div className="p-4 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-xs text-emerald-600 dark:text-emerald-300">
               <p className="font-semibold mb-1">Password updated</p>
@@ -293,16 +356,22 @@ export const ResetPasswordPage: React.FC = () => {
               </div>
             </div>
           ) : (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setDone(true);
-              }}
-              className="space-y-4"
-            >
-              <Input label="New Password" type="password" required />
-              <Input label="Confirm New Password" type="password" required />
-              <Button type="submit" variant="primary" className="w-full">
+            <form onSubmit={handleUpdate} className="space-y-4">
+              <Input
+                label="New Password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+              <Input
+                label="Confirm New Password"
+                type="password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                required
+              />
+              <Button type="submit" variant="primary" isLoading={loading} className="w-full">
                 Update Password
               </Button>
             </form>
