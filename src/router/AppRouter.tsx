@@ -47,8 +47,8 @@ import {
 } from '@/pages/instructor/InstructorDashboardPage';
 import { InstructorBatchesPage } from '@/pages/instructor/InstructorBatchesPage';
 import { InstructorStudentsPage } from '@/pages/instructor/InstructorStudentsPage';
+import { InstructorClassesPage } from '@/pages/instructor/InstructorClassesPage';
 import {
-  InstructorClassesPage,
   InstructorChallengesPage,
   InstructorSubmissionsPage,
   InstructorEvaluationsPage,

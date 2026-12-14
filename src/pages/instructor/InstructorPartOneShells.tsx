@@ -1,27 +1,19 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle,
   ArrowUpRight,
   Award,
   BarChart3,
   Building2,
-  Calendar,
-  CalendarCheck,
   CheckCircle2,
   ClipboardCheck,
-  Clock,
-  FileCode2,
   GraduationCap,
   Layers,
   Mail,
   Megaphone,
-  Radio,
-  RefreshCw,
   Terminal,
   Trophy,
   User as UserIcon,
-  Video,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
@@ -31,137 +23,8 @@ import { useAuthStore } from '@/stores/useAuthStore';
 import { useLiveClassStore } from '@/stores/useLiveClassStore';
 import {
   InstructorBatchDetails,
-  InstructorScheduleItem,
   instructorService,
 } from '@/services/instructorService';
-import { formatDate } from '@/lib/utils';
-
-export const InstructorClassesPage: React.FC = () => {
-  const { user } = useAuthStore();
-  const { classes } = useLiveClassStore();
-
-  const [schedule, setSchedule] = useState<InstructorScheduleItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'LIVE' | 'SCHEDULED' | 'COMPLETED'>('ALL');
-
-  const loadSchedule = useCallback(async () => {
-    if (!user) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const snapshot = await instructorService.getDashboardSnapshot(user, classes);
-      const combined = [...snapshot.todaysSchedule, ...snapshot.upcomingClasses];
-      const unique = Array.from(new Map(combined.map((item) => [item.id, item])).values());
-      setSchedule(unique);
-    } catch (err: any) {
-      setError(err?.message || 'Unable to load class schedule.');
-    } finally {
-      setLoading(false);
-    }
-  }, [user, classes]);
-
-  useEffect(() => {
-    loadSchedule();
-  }, [loadSchedule]);
-
-  const filtered = schedule.filter((item) => statusFilter === 'ALL' || item.status === statusFilter);
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">My Classes & Schedule</h2>
-          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-            Upcoming and live sessions for your assigned batches.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Link to="/instructor/attendance">
-            <Button variant="outline" size="sm">
-              <CalendarCheck className="w-4 h-4" />
-              Attendance Logs
-            </Button>
-          </Link>
-          <Link to="/instructor/live-classroom">
-            <Button variant="primary" size="sm">
-              <Video className="w-4 h-4" />
-              Open Live Classroom
-            </Button>
-          </Link>
-        </div>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {(['ALL', 'LIVE', 'SCHEDULED', 'COMPLETED'] as const).map((status) => (
-          <Button
-            key={status}
-            variant={statusFilter === status ? 'primary' : 'outline'}
-            size="sm"
-            onClick={() => setStatusFilter(status)}
-          >
-            {status}
-          </Button>
-        ))}
-      </div>
-
-      {loading ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <Skeleton key={i} className="h-36 rounded-2xl" />
-          ))}
-        </div>
-      ) : error ? (
-        <Card className="p-8 text-center space-y-3">
-          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
-          <p className="text-sm font-semibold text-[var(--text-primary)]">{error}</p>
-          <Button variant="primary" size="sm" onClick={loadSchedule}>
-            <RefreshCw className="w-4 h-4" />
-            Retry
-          </Button>
-        </Card>
-      ) : filtered.length === 0 ? (
-        <Card className="p-10 text-center space-y-3">
-          <Calendar className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
-          <p className="text-sm font-semibold text-[var(--text-primary)]">No scheduled classes found</p>
-          <p className="text-xs text-[var(--text-secondary)] max-w-md mx-auto">
-            Full class scheduling controls (create, edit, reschedule, cancel) are planned for Part 2. You can start an instant live classroom right now.
-          </p>
-        </Card>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((item) => (
-            <Card key={item.id} className="p-5 flex flex-col justify-between gap-4" hoverable>
-              <div className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge variant={item.status === 'LIVE' ? 'success' : 'primary'} size="sm">
-                    {item.status === 'LIVE' && <Radio className="w-3 h-3 animate-pulse" />}
-                    {item.status}
-                  </Badge>
-                  <span className="text-xs font-mono text-[var(--text-muted)]">{item.durationMinutes} mins</span>
-                </div>
-                <h3 className="text-sm font-bold text-[var(--text-primary)]">{item.title}</h3>
-                <p className="text-xs text-[var(--text-secondary)]">{item.batchName}</p>
-              </div>
-              <div className="flex items-center justify-between pt-3 border-t border-[var(--border-default)] text-xs">
-                <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)] font-mono">
-                  <Clock className="w-3.5 h-3.5" />
-                  {formatDate(item.date)} · {item.time}
-                </span>
-                <Link to={item.targetRoute}>
-                  <Button variant="outline" size="sm">
-                    Enter Session
-                    <ArrowUpRight className="w-3.5 h-3.5" />
-                  </Button>
-                </Link>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
 
 interface ModuleShellProps {
   badge: string;

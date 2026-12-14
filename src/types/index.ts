@@ -163,7 +163,7 @@ export interface ClassSession {
   date: string;
   time: string;
   durationMinutes: number;
-  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED';
+  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
   meetUrl?: string;
   recordingUrl?: string;
   description?: string;
@@ -256,6 +256,7 @@ export interface Assessment {
   batchNames?: string[];
   questionIds: string[];
   durationMinutes: number;
+  maxAttempts?: number;
   startTime: string;
   endTime: string;
   status: AssessmentStatus;

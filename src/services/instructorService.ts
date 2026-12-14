@@ -60,7 +60,7 @@ export interface InstructorScheduleItem {
   date: string;
   time: string;
   durationMinutes: number;
-  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED';
+  status: 'SCHEDULED' | 'LIVE' | 'COMPLETED' | 'CANCELLED';
   source: 'LIVE_ROOM' | 'CLASS_SESSION';
   targetRoute: string;
 }
@@ -248,6 +248,7 @@ async function fetchAssignedFromSupabase(instructor: User): Promise<{
       batchNames: (a.batch_ids || []).map((id: string) => batchNameMap.get(id) || id),
       questionIds: a.question_ids || [],
       durationMinutes: a.duration_minutes ?? 60,
+      maxAttempts: a.max_attempts ?? 1,
       startTime: a.start_time,
       endTime: a.end_time,
       status: a.status,
@@ -584,7 +585,9 @@ class InstructorService {
         targetRoute: `/instructor/live-classroom/${room.id}`,
       }));
 
-    const scheduleFromClasses: InstructorScheduleItem[] = ctx.classes.map((cls) => ({
+    const scheduleFromClasses: InstructorScheduleItem[] = ctx.classes
+      .filter((cls) => cls.status !== 'CANCELLED')
+      .map((cls) => ({
       id: cls.id,
       title: cls.title,
       batchId: cls.batchId,
@@ -681,6 +684,419 @@ class InstructorService {
       batchPerformanceSeries,
       dataSource: ctx.dataSource,
     };
+  }
+
+  private async logAudit(
+    instructor: User,
+    action: string,
+    entityType: string,
+    entityId: string,
+    details: Record<string, unknown> = {}
+  ): Promise<void> {
+    if (!(await hasLiveSupabaseSession()) || !supabase) return;
+    await supabase
+      .from('audit_logs')
+      .insert({
+        actor_id: instructor.id,
+        actor_role: instructor.role,
+        action,
+        entity_type: entityType,
+        entity_id: entityId,
+        details,
+      })
+      .then(() => undefined, () => undefined);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 4: Class Schedule Management (Instructor-Scoped)
+  // ---------------------------------------------------------------------------
+  async getClassSessions(
+    instructor: User,
+    liveRooms: LiveClassRoom[] = []
+  ): Promise<{ sessions: ClassSession[]; batches: Batch[]; dataSource: 'supabase' | 'local' }> {
+    const ctx = await fetchAssignedContext(instructor, liveRooms);
+    const batchNameMap = new Map(ctx.batches.map((b) => [b.id, b.name]));
+    const assignedIds = new Set(ctx.batches.map((b) => b.id));
+
+    const fromRooms: ClassSession[] = ctx.liveRooms
+      .filter((r) => r.instructorId === instructor.id || assignedIds.has(r.batchId))
+      .map((r) => ({
+        id: r.id,
+        batchId: r.batchId,
+        batchName: r.batchName || batchNameMap.get(r.batchId) || 'Assigned Batch',
+        title: r.title,
+        instructorName: r.instructorName || instructor.name,
+        date: r.scheduledDate,
+        time: r.scheduledTime,
+        durationMinutes: r.durationMinutes,
+        status: r.status === 'ENDED' ? 'COMPLETED' : r.status,
+        description: r.description,
+        attendanceCount: r.participants?.length || 0,
+        totalStudents: ctx.batches.find((b) => b.id === r.batchId)?.studentCount ?? 0,
+      }));
+
+    const mergedMap = new Map<string, ClassSession>();
+    [...ctx.classes, ...fromRooms].forEach((cls) => {
+      if (!mergedMap.has(cls.id)) {
+        mergedMap.set(cls.id, cls);
+      }
+    });
+
+    const sessions = Array.from(mergedMap.values()).sort(
+      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+    );
+
+    return { sessions, batches: ctx.batches, dataSource: ctx.dataSource };
+  }
+
+  async createClassSession(
+    instructor: User,
+    payload: {
+      batchId: string;
+      title: string;
+      topic?: string;
+      description?: string;
+      date: string;
+      time: string;
+      durationMinutes: number;
+      meetUrl?: string;
+    }
+  ): Promise<ClassSession> {
+    const { batches } = await this.getAssignedBatches(instructor);
+    const targetBatch = batches.find((b) => b.id === payload.batchId);
+    if (!targetBatch) {
+      throw new Error('Selected batch is not assigned to your instructor account.');
+    }
+
+    const id = `cls_${Date.now()}`;
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('class_sessions').insert({
+        id,
+        batch_id: targetBatch.id,
+        instructor_id: instructor.id,
+        title: payload.title.trim(),
+        topic: payload.topic?.trim() || '',
+        description: payload.description?.trim() || '',
+        scheduled_date: payload.date,
+        scheduled_time: payload.time.trim(),
+        duration_minutes: payload.durationMinutes,
+        status: 'SCHEDULED',
+        meet_url: payload.meetUrl?.trim() || null,
+      });
+      if (error) throw new Error(error.message);
+    }
+
+    const created = await attendanceService.createClass({
+      id,
+      batchId: targetBatch.id,
+      batchName: targetBatch.name,
+      title: payload.title.trim(),
+      instructorName: instructor.name,
+      date: payload.date,
+      time: payload.time.trim(),
+      durationMinutes: payload.durationMinutes,
+      status: 'SCHEDULED',
+      description: payload.description?.trim() || '',
+      meetUrl: payload.meetUrl?.trim() || undefined,
+      totalStudents: targetBatch.studentCount,
+    });
+
+    await this.logAudit(instructor, 'CREATE_CLASS_SESSION', 'class_session', created.id, {
+      batchId: targetBatch.id,
+      date: payload.date,
+    });
+    return created;
+  }
+
+  async updateClassSession(
+    instructor: User,
+    classId: string,
+    updates: Partial<ClassSession> & { topic?: string }
+  ): Promise<ClassSession> {
+    if (updates.batchId) {
+      const { batches } = await this.getAssignedBatches(instructor);
+      if (!batches.some((b) => b.id === updates.batchId)) {
+        throw new Error('Cannot reassign class to an unassigned batch.');
+      }
+    }
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const dbUpdates: Record<string, unknown> = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.description !== undefined) dbUpdates.description = updates.description;
+      if (updates.topic !== undefined) dbUpdates.topic = updates.topic;
+      if (updates.date !== undefined) dbUpdates.scheduled_date = updates.date;
+      if (updates.time !== undefined) dbUpdates.scheduled_time = updates.time;
+      if (updates.durationMinutes !== undefined) dbUpdates.duration_minutes = updates.durationMinutes;
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.batchId !== undefined) dbUpdates.batch_id = updates.batchId;
+      if (updates.meetUrl !== undefined) dbUpdates.meet_url = updates.meetUrl;
+
+      const { error } = await supabase.from('class_sessions').update(dbUpdates).eq('id', classId);
+      if (error) throw new Error(error.message);
+    }
+
+    const existing = await attendanceService.getClassById(classId);
+    const updated = existing
+      ? await attendanceService.updateClass(classId, updates)
+      : {
+          id: classId,
+          batchId: updates.batchId || '',
+          batchName: updates.batchName || '',
+          title: updates.title || '',
+          instructorName: instructor.name,
+          date: updates.date || '',
+          time: updates.time || '',
+          durationMinutes: updates.durationMinutes || 60,
+          status: updates.status || 'SCHEDULED',
+        };
+
+    await this.logAudit(instructor, 'UPDATE_CLASS_SESSION', 'class_session', classId, {
+      status: updated.status,
+    });
+    return updated;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 6: Assessment Management (Instructor-Scoped)
+  // ---------------------------------------------------------------------------
+  async getScopedAssessments(
+    instructor: User
+  ): Promise<{ assessments: Assessment[]; batches: Batch[]; submissions: Submission[]; dataSource: 'supabase' | 'local' }> {
+    const ctx = await fetchAssignedContext(instructor);
+    return {
+      assessments: ctx.assessments,
+      batches: ctx.batches,
+      submissions: ctx.submissions,
+      dataSource: ctx.dataSource,
+    };
+  }
+
+  async createScopedAssessment(
+    instructor: User,
+    payload: Partial<Assessment> & { batchIds: string[] }
+  ): Promise<Assessment> {
+    const { batches } = await this.getAssignedBatches(instructor);
+    const allowedMap = new Map(batches.map((b) => [b.id, b.name]));
+    const validBatchIds = payload.batchIds.filter((id) => allowedMap.has(id));
+    if (validBatchIds.length === 0) {
+      throw new Error('Select at least one batch assigned to your instructor account.');
+    }
+
+    const id = `asm_${Date.now()}`;
+    const validBatchNames = validBatchIds.map((bid) => allowedMap.get(bid) || bid);
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('assessments').insert({
+        id,
+        title: payload.title || 'Untitled Assessment',
+        description: payload.description || '',
+        batch_ids: validBatchIds,
+        question_ids: payload.questionIds || [],
+        duration_minutes: payload.durationMinutes ?? 60,
+        max_attempts: payload.maxAttempts ?? 1,
+        start_time: payload.startTime || new Date().toISOString(),
+        end_time: payload.endTime || new Date(Date.now() + 7 * 86400000).toISOString(),
+        status: payload.status || 'UPCOMING',
+        total_points: payload.totalPoints ?? 100,
+        pass_percentage: payload.passPercentage ?? 70,
+        settings: payload.settings || {},
+        author_id: instructor.id,
+        author_name: instructor.name,
+      });
+      if (error) throw new Error(error.message);
+    }
+
+    const created = await assessmentService.createAssessment({
+      ...payload,
+      id,
+      batchIds: validBatchIds,
+      batchNames: validBatchNames,
+      authorName: instructor.name,
+    });
+
+    await this.logAudit(instructor, 'CREATE_ASSESSMENT', 'assessment', created.id, {
+      batchIds: validBatchIds,
+    });
+    return created;
+  }
+
+  async updateScopedAssessment(
+    instructor: User,
+    assessmentId: string,
+    updates: Partial<Assessment>
+  ): Promise<Assessment> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const dbUpdates: Record<string, unknown> = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.description !== undefined) dbUpdates.description = updates.description;
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.durationMinutes !== undefined) dbUpdates.duration_minutes = updates.durationMinutes;
+      if (updates.maxAttempts !== undefined) dbUpdates.max_attempts = updates.maxAttempts;
+      if (updates.startTime !== undefined) dbUpdates.start_time = updates.startTime;
+      if (updates.endTime !== undefined) dbUpdates.end_time = updates.endTime;
+      if (updates.batchIds !== undefined) dbUpdates.batch_ids = updates.batchIds;
+      if (updates.questionIds !== undefined) dbUpdates.question_ids = updates.questionIds;
+      if (updates.totalPoints !== undefined) dbUpdates.total_points = updates.totalPoints;
+      if (updates.passPercentage !== undefined) dbUpdates.pass_percentage = updates.passPercentage;
+      if (updates.settings !== undefined) dbUpdates.settings = updates.settings;
+
+      const { error } = await supabase.from('assessments').update(dbUpdates).eq('id', assessmentId);
+      if (error) throw new Error(error.message);
+    }
+
+    const updated = await assessmentService.updateAssessment(assessmentId, updates);
+    await this.logAudit(instructor, 'UPDATE_ASSESSMENT', 'assessment', assessmentId, {
+      status: updated.status,
+    });
+    return updated;
+  }
+
+  async deleteScopedAssessment(instructor: User, assessmentId: string): Promise<boolean> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('assessments').delete().eq('id', assessmentId);
+      if (error) throw new Error(error.message);
+    }
+    const deleted = await assessmentService.deleteAssessment(assessmentId);
+    await this.logAudit(instructor, 'DELETE_ASSESSMENT', 'assessment', assessmentId);
+    return deleted;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 7: Assignment Management & Evaluation (Instructor-Scoped)
+  // ---------------------------------------------------------------------------
+  async getScopedAssignments(instructor: User): Promise<{
+    assignments: Assignment[];
+    submissions: AssignmentSubmission[];
+    batches: Batch[];
+    dataSource: 'supabase' | 'local';
+  }> {
+    const ctx = await fetchAssignedContext(instructor);
+    return {
+      assignments: ctx.assignments,
+      submissions: ctx.assignmentSubmissions,
+      batches: ctx.batches,
+      dataSource: ctx.dataSource,
+    };
+  }
+
+  async createScopedAssignment(
+    instructor: User,
+    payload: {
+      batchId: string;
+      title: string;
+      description: string;
+      dueDate: string;
+      totalPoints: number;
+      status?: 'ACTIVE' | 'DRAFT' | 'CLOSED';
+      tags?: string[];
+    }
+  ): Promise<Assignment> {
+    const { batches } = await this.getAssignedBatches(instructor);
+    const targetBatch = batches.find((b) => b.id === payload.batchId);
+    if (!targetBatch) {
+      throw new Error('Selected batch is not assigned to your instructor account.');
+    }
+
+    const id = `asg_${Date.now()}`;
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('assignments').insert({
+        id,
+        batch_id: targetBatch.id,
+        instructor_id: instructor.id,
+        title: payload.title.trim(),
+        description: payload.description.trim(),
+        due_date: new Date(payload.dueDate).toISOString(),
+        total_points: payload.totalPoints,
+        status: payload.status || 'ACTIVE',
+        tags: payload.tags || ['Coding Lab'],
+      });
+      if (error) throw new Error(error.message);
+    }
+
+    const created = await assignmentService.createAssignment({
+      id,
+      batchId: targetBatch.id,
+      batchName: targetBatch.name,
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      dueDate: payload.dueDate,
+      totalPoints: payload.totalPoints,
+      status: payload.status || 'ACTIVE',
+      totalStudents: targetBatch.studentCount,
+      tags: payload.tags || ['Coding Lab'],
+    });
+
+    await this.logAudit(instructor, 'CREATE_ASSIGNMENT', 'assignment', created.id, {
+      batchId: targetBatch.id,
+    });
+    return created;
+  }
+
+  async updateScopedAssignment(
+    instructor: User,
+    assignmentId: string,
+    updates: Partial<Assignment>
+  ): Promise<Assignment> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const dbUpdates: Record<string, unknown> = {};
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.description !== undefined) dbUpdates.description = updates.description;
+      if (updates.dueDate !== undefined) dbUpdates.due_date = new Date(updates.dueDate).toISOString();
+      if (updates.totalPoints !== undefined) dbUpdates.total_points = updates.totalPoints;
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.batchId !== undefined) dbUpdates.batch_id = updates.batchId;
+
+      const { error } = await supabase.from('assignments').update(dbUpdates).eq('id', assignmentId);
+      if (error) throw new Error(error.message);
+    }
+
+    const updated = await assignmentService.updateAssignment(assignmentId, updates);
+    await this.logAudit(instructor, 'UPDATE_ASSIGNMENT', 'assignment', assignmentId, {
+      status: updated.status,
+    });
+    return updated;
+  }
+
+  async deleteScopedAssignment(instructor: User, assignmentId: string): Promise<boolean> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('assignments').delete().eq('id', assignmentId);
+      if (error) throw new Error(error.message);
+    }
+    const deleted = await assignmentService.deleteAssignment(assignmentId);
+    await this.logAudit(instructor, 'DELETE_ASSIGNMENT', 'assignment', assignmentId);
+    return deleted;
+  }
+
+  async evaluateAssignmentSubmission(
+    instructor: User,
+    submissionId: string,
+    grade: number,
+    feedback: string
+  ): Promise<AssignmentSubmission> {
+    const evaluatedAt = new Date().toISOString();
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase
+        .from('assignment_submissions')
+        .update({
+          grade,
+          feedback: feedback.trim(),
+          status: 'GRADED',
+          evaluated_by: instructor.id,
+          evaluated_at: evaluatedAt,
+        })
+        .eq('id', submissionId);
+      if (error) throw new Error(error.message);
+    }
+
+    const updated = await assignmentService.evaluateSubmission(submissionId, {
+      grade,
+      feedback: feedback.trim(),
+    });
+    await this.logAudit(instructor, 'GRADE_ASSIGNMENT', 'assignment_submission', submissionId, {
+      grade,
+    });
+    return updated;
   }
 }
 
