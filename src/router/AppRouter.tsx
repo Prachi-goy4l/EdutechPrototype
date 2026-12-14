@@ -75,8 +75,7 @@ import { ProblemWorkspacePage } from '@/pages/ProblemWorkspacePage';
 import { LeaderboardPage } from '@/pages/LeaderboardPage';
 
 // Student Pages
-import { StudentDashboardPage, StudentClassesPage } from '@/pages/student/StudentDashboardPage';
-import { StudentLiveClassroomPage } from '@/pages/student/StudentLiveClassroomPage';
+import { StudentDashboardPage } from '@/pages/student/StudentDashboardPage';
 import {
   StudentAssessmentsPage,
   StudentSubmissionsPage,
@@ -240,9 +239,6 @@ export const AppRouter: React.FC = () => {
         >
           <Route index element={<Navigate to="/student/dashboard" replace />} />
           <Route path="dashboard" element={<StudentDashboardPage />} />
-          <Route path="classes" element={<StudentClassesPage />} />
-          <Route path="live-class/:id" element={<StudentLiveClassroomPage />} />
-          <Route path="live-classroom/:id" element={<StudentLiveClassroomPage />} />
           <Route path="assessments" element={<StudentAssessmentsPage />} />
           <Route path="problem-library" element={<ProblemLibraryPage role="STUDENT" />} />
           <Route path="problem-library/:problemId" element={<ProblemWorkspacePage role="STUDENT" />} />
