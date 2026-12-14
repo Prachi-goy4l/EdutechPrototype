@@ -31,7 +31,64 @@ interface SystemAssessment {
   createdAt: string;
 }
 
-const SYSTEM_ASSESSMENTS: SystemAssessment[] = [];
+const SYSTEM_ASSESSMENTS: SystemAssessment[] = [
+  {
+    id: 'as_01',
+    title: 'University Midterm: Distributed Algorithms & System Design',
+    scope: 'SYSTEMWIDE',
+    collegesCovered: ['ACET', 'AIAC', 'SSCA'],
+    totalCandidates: 840,
+    completedCandidates: 812,
+    durationMinutes: 120,
+    avgScore: 88.4,
+    passPercentage: 92.5,
+    status: 'IN_PROGRESS',
+    targetTopic: 'Graph Heuristics, Distributed Locking & Paxos',
+    createdAt: '2025-08-15',
+  },
+  {
+    id: 'as_02',
+    title: 'Advanced Deep Learning & Tensor Operations Evaluation',
+    scope: 'COLLEGE_SPECIFIC',
+    collegesCovered: ['AIAC'],
+    totalCandidates: 280,
+    completedCandidates: 280,
+    durationMinutes: 90,
+    avgScore: 85.1,
+    passPercentage: 89.0,
+    status: 'COMPLETED',
+    targetTopic: 'Neural Autograd, CNN Kernels, PyTorch C++ Extensions',
+    createdAt: '2025-08-10',
+  },
+  {
+    id: 'as_03',
+    title: 'Cloud Infrastructure, Docker & Kubernetes Orchestration',
+    scope: 'COLLEGE_SPECIFIC',
+    collegesCovered: ['SSCA'],
+    totalCandidates: 260,
+    completedCandidates: 254,
+    durationMinutes: 100,
+    avgScore: 82.6,
+    passPercentage: 86.4,
+    status: 'COMPLETED',
+    targetTopic: 'Helm Charts, Ingress Controllers, Service Meshes',
+    createdAt: '2025-08-05',
+  },
+  {
+    id: 'as_04',
+    title: 'Fall 2025 University Standardized Coding Placement Trial',
+    scope: 'SYSTEMWIDE',
+    collegesCovered: ['ACET', 'AIAC', 'SSCA'],
+    totalCandidates: 1200,
+    completedCandidates: 0,
+    durationMinutes: 180,
+    avgScore: 0,
+    passPercentage: 0,
+    status: 'UPCOMING',
+    targetTopic: 'Dynamic Programming, Trees, Concurrency & SQL',
+    createdAt: '2025-09-01',
+  },
+];
 
 export const UniversityAssessmentsPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');

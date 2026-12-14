@@ -15,13 +15,13 @@ import { Badge } from '@/components/ui/Badge';
 export const UniversitySettingsPage: React.FC = () => {
   const [saved, setSaved] = useState(false);
   const [formData, setFormData] = useState({
-    universityName: '',
-    shortCode: '',
-    chancellorName: '',
-    chancellorEmail: '',
-    establishedYear: '',
-    headquarters: '',
-    accreditationBody: '',
+    universityName: 'Apex Technical University System',
+    shortCode: 'ATUS',
+    chancellorName: 'Dr. Arthur Vance, Ph.D.',
+    chancellorEmail: 'chancellor@university.codepulse.edu',
+    establishedYear: '1984',
+    headquarters: 'University Central District, Tower 1',
+    accreditationBody: 'ABET Tier-1 & ISO-9001 Higher Ed',
     defaultPassingCutoff: '70',
     sandboxMaxMemoryMb: '256',
     sandboxCpuLimitSec: '3.0',

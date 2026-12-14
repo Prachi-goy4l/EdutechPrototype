@@ -24,7 +24,38 @@ interface ComplianceReport {
   summary: string;
 }
 
-const SYSTEM_REPORTS: ComplianceReport[] = [];
+const SYSTEM_REPORTS: ComplianceReport[] = [
+  {
+    id: 'rep_01',
+    title: 'ABET Tier-1 Multi-Campus Accreditation Compliance Dossier',
+    category: 'ACCREDITATION',
+    period: 'Academic Year 2024-2025',
+    generatedDate: '2025-08-20',
+    fileSize: '4.8 MB',
+    status: 'VERIFIED',
+    summary: 'Comprehensive validation of curriculum rigor, algorithmic labs, faculty credentials, and student outcome benchmarks.',
+  },
+  {
+    id: 'rep_02',
+    title: 'University-Wide Placement & Skill Competency Index',
+    category: 'PERFORMANCE',
+    period: 'Q3 2025',
+    generatedDate: '2025-08-15',
+    fileSize: '2.4 MB',
+    status: 'READY',
+    summary: 'Cross-college benchmarking of 1,970 students across Dynamic Programming, Cloud Microservices, and System Architecture.',
+  },
+  {
+    id: 'rep_03',
+    title: 'Judge0 Sandboxed Execution & Integrity Telemetry Audit',
+    category: 'SECURITY',
+    period: 'Last 30 Days',
+    generatedDate: '2025-08-10',
+    fileSize: '1.2 MB',
+    status: 'VERIFIED',
+    summary: 'Complete audit of 142,000 code executions with memory isolation compliance and Zero-Trust network containment.',
+  },
+];
 
 export const UniversityReportsPage: React.FC = () => {
   const [downloadingId, setDownloadingId] = useState<string | null>(null);

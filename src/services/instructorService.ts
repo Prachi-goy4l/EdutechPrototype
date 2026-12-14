@@ -366,17 +366,62 @@ async function fetchAssignedContext(instructor: User, liveRooms: LiveClassRoom[]
     return { ...remote, dataSource: 'supabase' as const, liveRooms };
   }
 
+  const [allBatches, allStudents, allClasses, allAssessments, allAssignments, allSubmissions] =
+    await Promise.all([
+      batchService.getBatches(),
+      userService.getStudents(),
+      attendanceService.getClasses(),
+      assessmentService.getAssessments(),
+      assignmentService.getAssignments(),
+      submissionService.getSubmissions(),
+    ]);
+
+  const batches = allBatches.filter((b) => isBatchAssignedToInstructor(b, instructor));
+  const assignedBatchIds = new Set(batches.map((b) => b.id));
+
+  const students = allStudents.filter((s) =>
+    (s.batchIds || []).some((bid) => assignedBatchIds.has(bid))
+  );
+  const assignedStudentIds = new Set(students.map((s) => s.id));
+
+  const classes = allClasses.filter((c) => assignedBatchIds.has(c.batchId));
+  const assessments = allAssessments.filter((a) =>
+    a.batchIds.some((bid) => assignedBatchIds.has(bid))
+  );
+  const assignments = allAssignments.filter((a) => assignedBatchIds.has(a.batchId));
+
+  const asgSubGroups = await Promise.all(
+    assignments.map((a) => assignmentService.getSubmissionsForAssignment(a.id))
+  );
+  const assignmentSubmissions = asgSubGroups.flat().filter((s) => assignedStudentIds.has(s.studentId));
+
+  const submissions = allSubmissions.filter(
+    (s) =>
+      (s.batchId && assignedBatchIds.has(s.batchId)) ||
+      assignedStudentIds.has(s.studentId)
+  );
+
+  const enrollments = students.flatMap((s) =>
+    (s.batchIds || [])
+      .filter((bid) => assignedBatchIds.has(bid))
+      .map((batchId) => ({
+        batchId,
+        studentId: s.id,
+        performanceScore: s.performanceScore ?? 0,
+      }))
+  );
+
   return {
-    batches: [] as Batch[],
-    students: [] as User[],
-    enrollments: [] as { batchId: string; studentId: string; performanceScore: number }[],
-    classes: [] as ClassSession[],
-    assessments: [] as Assessment[],
-    assignments: [] as Assignment[],
-    assignmentSubmissions: [] as AssignmentSubmission[],
-    submissions: [] as Submission[],
+    batches,
+    students,
+    enrollments,
+    classes,
+    assessments,
+    assignments,
+    assignmentSubmissions,
+    submissions,
     liveRooms,
-    dataSource: 'supabase' as const,
+    dataSource: 'local' as const,
   };
 }
 

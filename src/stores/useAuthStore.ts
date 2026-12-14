@@ -1,265 +1,363 @@
 import { create } from 'zustand';
-import type { User as SupabaseAuthUser } from '@supabase/supabase-js';
-import { isSupabaseConfigured, supabase } from '@/lib/supabase';
 import { User, UserRole } from '@/types';
 
-export const ALL_DEMO_ACCOUNTS: User[] = [];
-export const MOCK_USERS: Record<string, User> = {};
-
-let authListenerAttached = false;
-
-async function fetchProfileForAuthUser(authUser: SupabaseAuthUser): Promise<User> {
-  const email = (authUser.email || '').toLowerCase();
-  const fallbackName =
-    (typeof authUser.user_metadata?.full_name === 'string' && authUser.user_metadata.full_name.trim()) ||
-    email.split('@')[0] ||
-    'User';
-  const fallbackAvatar =
-    (typeof authUser.user_metadata?.avatar_url === 'string' && authUser.user_metadata.avatar_url) ||
-    '';
-
-  if (supabase) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('auth_user_id', authUser.id)
-      .maybeSingle();
-
-    if (profile) {
-      return {
-        id: profile.id,
-        name: profile.name || fallbackName,
-        email: profile.email || email,
-        role: (profile.role as UserRole) || 'STUDENT',
-        avatar: profile.avatar || fallbackAvatar,
-        universityId: profile.university_id ?? undefined,
-        universityName: profile.university_name ?? undefined,
-        collegeId: profile.college_id ?? undefined,
-        collegeName: profile.college_name ?? undefined,
-        collegeCode: profile.college_code ?? undefined,
-        departmentId: profile.department_id ?? undefined,
-        departmentName: profile.department_name ?? undefined,
-        status: profile.status || 'ACTIVE',
-        joinedDate: profile.joined_date || new Date().toISOString().split('T')[0],
-        phone: profile.phone ?? undefined,
-        bio: profile.bio ?? undefined,
-      };
-    }
-  }
-
-  return {
-    id: authUser.id,
-    name: fallbackName,
-    email,
-    role: 'STUDENT',
-    avatar: fallbackAvatar,
+export const ALL_DEMO_ACCOUNTS: User[] = [
+  // Tier 1: University Admin
+  {
+    id: 'usr_univ_admin_01',
+    name: 'Dr. Arthur Vance',
+    email: 'arthur.vance@university.codepulse.edu',
+    role: 'UNIVERSITY_ADMIN',
+    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
     status: 'ACTIVE',
-    joinedDate: new Date().toISOString().split('T')[0],
-  };
-}
+    joinedDate: '2023-08-01',
+    phone: '+1 (555) 010-9900',
+    bio: 'Chancellor & University Academic Administrator. Overseeing all constituent colleges, institutional standards, and multi-campus accreditation.',
+  },
+  {
+    id: 'usr_univ_admin_02',
+    name: 'Dr. Eleanor Sterling',
+    email: 'eleanor.sterling@university.codepulse.edu',
+    role: 'UNIVERSITY_ADMIN',
+    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    status: 'ACTIVE',
+    joinedDate: '2023-09-10',
+    phone: '+1 (555) 010-9901',
+    bio: 'Vice Chancellor of Academic Standards & ABET Accreditation.',
+  },
+
+  // Tier 2: College Admin / Dean
+  {
+    id: 'usr_college_admin_01',
+    name: 'Dr. Richard Thorne',
+    email: 'richard.thorne@eng.codepulse.edu',
+    role: 'COLLEGE',
+    avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_001',
+    collegeName: 'Apex College of Engineering & Technology',
+    collegeCode: 'ACET',
+    status: 'ACTIVE',
+    joinedDate: '2023-11-15',
+    phone: '+1 (555) 234-5678',
+    bio: 'Dean of Engineering, Apex College of Engineering & Technology (ACET). Overseeing 4 engineering departments and faculty allocations.',
+  },
+  {
+    id: 'usr_college_admin_02',
+    name: 'Dr. Maya Patel',
+    email: 'maya.patel@comp.codepulse.edu',
+    role: 'COLLEGE',
+    avatar: 'https://images.unsplash.com/photo-1580489944761-15a19d654956?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_002',
+    collegeName: 'Apex Institute of Advanced Computing',
+    collegeCode: 'AIAC',
+    status: 'ACTIVE',
+    joinedDate: '2023-12-01',
+    phone: '+1 (555) 345-6789',
+    bio: 'Director & Campus Dean, Apex Institute of Advanced Computing (AIAC).',
+  },
+
+  // Tier 3: Department Co-ordinator
+  {
+    id: 'usr_coord_01',
+    name: 'Prof. Marcus Vance',
+    email: 'marcus.vance@eng.codepulse.edu',
+    role: 'DEPARTMENT_COORDINATOR',
+    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_001',
+    collegeName: 'Apex College of Engineering & Technology',
+    collegeCode: 'ACET',
+    departmentId: 'dept_cse_01',
+    departmentName: 'Computer Science & Engineering',
+    organizationId: 'org_acme_01',
+    organizationName: 'Apex College of Engineering & Technology',
+    status: 'ACTIVE',
+    joinedDate: '2024-01-15',
+    phone: '+1 (555) 019-2834',
+    bio: 'Department Co-ordinator for Computer Science & Engineering. Managing faculty, batches, question banks, and live coding assessments.',
+  },
+  {
+    id: 'usr_coord_02',
+    name: 'Dr. Sarah Lin',
+    email: 'sarah.lin@comp.codepulse.edu',
+    role: 'DEPARTMENT_COORDINATOR',
+    avatar: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_002',
+    collegeName: 'Apex Institute of Advanced Computing',
+    collegeCode: 'AIAC',
+    departmentId: 'dept_aiml_01',
+    departmentName: 'Artificial Intelligence & Machine Learning',
+    organizationId: 'org_acme_02',
+    organizationName: 'Apex Institute of Advanced Computing',
+    status: 'ACTIVE',
+    joinedDate: '2024-02-01',
+    phone: '+1 (555) 019-2835',
+    bio: 'Department Co-ordinator for AI & Machine Learning.',
+  },
+
+  // Tier 4: Instructor
+  {
+    id: 'usr_inst_01',
+    name: 'Dr. Elena Rostova',
+    email: 'elena.rostova@eng.codepulse.edu',
+    role: 'INSTRUCTOR',
+    avatar: 'https://images.unsplash.com/photo-1573497019940-1c28c88b4f3e?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_001',
+    collegeName: 'Apex College of Engineering & Technology',
+    collegeCode: 'ACET',
+    departmentId: 'dept_cse_01',
+    departmentName: 'Computer Science & Engineering',
+    organizationId: 'org_acme_01',
+    organizationName: 'Apex College of Engineering & Technology',
+    status: 'ACTIVE',
+    joinedDate: '2024-03-01',
+    phone: '+1 (555) 042-8921',
+    bio: 'Senior Algorithms & Full-Stack Systems Lead Instructor. Ex-Staff Engineer.',
+    assignedBatchesCount: 4,
+    totalStudentsCount: 142,
+  },
+  {
+    id: 'usr_inst_02',
+    name: 'Prof. David Kim',
+    email: 'david.kim@eng.codepulse.edu',
+    role: 'INSTRUCTOR',
+    avatar: 'https://images.unsplash.com/photo-1519085360753-af0119f7cbe7?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_001',
+    collegeName: 'Apex College of Engineering & Technology',
+    collegeCode: 'ACET',
+    departmentId: 'dept_cse_01',
+    departmentName: 'Computer Science & Engineering',
+    organizationId: 'org_acme_01',
+    organizationName: 'Apex College of Engineering & Technology',
+    status: 'ACTIVE',
+    joinedDate: '2024-04-10',
+    phone: '+1 (555) 042-8922',
+    bio: 'Systems Programming, C++ and Operating Systems Faculty Lead.',
+    assignedBatchesCount: 3,
+    totalStudentsCount: 118,
+  },
+
+  // Tier 5: Student
+  {
+    id: 'usr_stud_01',
+    name: 'Alex Turner',
+    email: 'alex.turner@student.eng.codepulse.edu',
+    role: 'STUDENT',
+    avatar: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_001',
+    collegeName: 'Apex College of Engineering & Technology',
+    collegeCode: 'ACET',
+    departmentId: 'dept_cse_01',
+    departmentName: 'Computer Science & Engineering',
+    organizationId: 'org_acme_01',
+    organizationName: 'Apex College of Engineering & Technology',
+    status: 'ACTIVE',
+    joinedDate: '2024-06-10',
+    batchIds: ['batch_fsd_2025_01'],
+    batchName: 'Full Stack & DSA Accelerator (Cohort 2025-A)',
+    performanceScore: 91,
+    phone: '+1 (555) 382-9912',
+    bio: 'Aspiring Full Stack Engineer passionate about Distributed Systems & Algorithms.',
+  },
+  {
+    id: 'usr_stud_02',
+    name: 'Priya Sharma',
+    email: 'priya.sharma@student.comp.codepulse.edu',
+    role: 'STUDENT',
+    avatar: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_002',
+    collegeName: 'Apex Institute of Advanced Computing',
+    collegeCode: 'AIAC',
+    departmentId: 'dept_aiml_01',
+    departmentName: 'Artificial Intelligence & Machine Learning',
+    organizationId: 'org_acme_02',
+    organizationName: 'Apex Institute of Advanced Computing',
+    status: 'ACTIVE',
+    joinedDate: '2024-07-01',
+    batchIds: ['batch_aiml_2026_01'],
+    batchName: 'Deep Learning & Python Accelerator (Cohort 2026-B)',
+    performanceScore: 88,
+    phone: '+1 (555) 382-9913',
+    bio: 'AI & Data Science Student focusing on Computer Vision and NLP.',
+  },
+  {
+    id: 'usr_stud_03',
+    name: 'Marcus Chen',
+    email: 'marcus.chen@student.ssca.codepulse.edu',
+    role: 'STUDENT',
+    avatar: 'https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?w=150&auto=format&fit=crop&q=80',
+    universityId: 'univ_001',
+    universityName: 'Apex Technical University System',
+    collegeId: 'college_003',
+    collegeName: 'School of Software Systems & Cloud Architecture',
+    collegeCode: 'SSCA',
+    departmentId: 'dept_cloud_01',
+    departmentName: 'Cloud Systems & DevOps',
+    organizationId: 'org_acme_03',
+    organizationName: 'School of Software Systems & Cloud Architecture',
+    status: 'ACTIVE',
+    joinedDate: '2024-05-15',
+    batchIds: ['batch_cloud_2024_01'],
+    batchName: 'Cloud Distributed Systems & Kubernetes (Cohort 2024-C)',
+    performanceScore: 95,
+    phone: '+1 (555) 382-9914',
+    bio: 'Final-year Senior passionate about High-Concurrency Microservices.',
+  },
+];
+
+export const MOCK_USERS: Record<string, User> = {
+  UNIVERSITY_ADMIN: ALL_DEMO_ACCOUNTS[0],
+  COLLEGE: ALL_DEMO_ACCOUNTS[2],
+  DEPARTMENT_COORDINATOR: ALL_DEMO_ACCOUNTS[4],
+  ADMIN: ALL_DEMO_ACCOUNTS[4],
+  INSTRUCTOR: ALL_DEMO_ACCOUNTS[6],
+  STUDENT: ALL_DEMO_ACCOUNTS[8],
+};
 
 interface AuthState {
   user: User | null;
   isAuthenticated: boolean;
-  isAuthReady: boolean;
   token: string | null;
   notificationMessage: string | null;
-  initAuth: () => Promise<void>;
-  login: (email: string, password: string) => Promise<User>;
-  signUp: (
-    name: string,
-    email: string,
-    password: string
-  ) => Promise<{ user: User | null; needsEmailConfirmation: boolean }>;
-  loginWithGoogle: () => Promise<void>;
-  resetPassword: (email: string) => Promise<void>;
-  updatePassword: (newPassword: string) => Promise<void>;
-  logout: () => Promise<void>;
+  login: (role?: UserRole, email?: string) => Promise<User>;
+  logout: () => void;
+  switchRole: (role: UserRole) => User;
+  switchAccount: (accountOrId: User | string) => User;
   clearNotification: () => void;
-  updateUserProfile: (updates: Partial<User>) => Promise<void>;
+  updateUserProfile: (updates: Partial<User>) => void;
 }
 
-export const useAuthStore = create<AuthState>((set, get) => ({
-  user: null,
-  isAuthenticated: false,
-  isAuthReady: false,
-  token: null,
-  notificationMessage: null,
+export const useAuthStore = create<AuthState>((set, get) => {
+  // Initialize with saved user ID, saved role, or Student
+  let initialUser: User = ALL_DEMO_ACCOUNTS[8]; // Alex Turner (Student) default
 
-  initAuth: async () => {
-    if (!isSupabaseConfigured || !supabase) {
-      set({ user: null, isAuthenticated: false, token: null, isAuthReady: true });
-      return;
+  if (typeof window !== 'undefined') {
+    const savedUserId = localStorage.getItem('codepulse_active_user_id');
+    const savedRole = localStorage.getItem('codepulse_active_role') as UserRole | null;
+
+    if (savedUserId) {
+      const found = ALL_DEMO_ACCOUNTS.find((u) => u.id === savedUserId);
+      if (found) initialUser = found;
+    } else if (savedRole && MOCK_USERS[savedRole]) {
+      initialUser = MOCK_USERS[savedRole];
     }
+  }
 
-    try {
-      const { data } = await supabase.auth.getSession();
-      if (data.session?.user) {
-        const profile = await fetchProfileForAuthUser(data.session.user);
-        set({
-          user: profile,
-          isAuthenticated: true,
-          token: data.session.access_token,
-          isAuthReady: true,
-        });
-      } else {
-        set({ user: null, isAuthenticated: false, token: null, isAuthReady: true });
+  return {
+    user: initialUser,
+    isAuthenticated: true,
+    token: 'mock_jwt_session_token_xyz_99',
+    notificationMessage: null,
+
+    login: async (role = 'STUDENT', email) => {
+      await new Promise((r) => setTimeout(r, 200));
+      const normalizedRole = role === 'ADMIN' ? 'DEPARTMENT_COORDINATOR' : role;
+      let selectedUser =
+        (email && ALL_DEMO_ACCOUNTS.find((u) => u.email.toLowerCase() === email.toLowerCase())) ||
+        MOCK_USERS[normalizedRole] ||
+        MOCK_USERS[role] ||
+        ALL_DEMO_ACCOUNTS[8];
+
+      if (email && !ALL_DEMO_ACCOUNTS.some((u) => u.email.toLowerCase() === email.toLowerCase())) {
+        selectedUser = { ...selectedUser, email };
       }
-    } catch {
-      set({ user: null, isAuthenticated: false, token: null, isAuthReady: true });
-    }
 
-    if (!authListenerAttached) {
-      authListenerAttached = true;
-      supabase.auth.onAuthStateChange(async (_event, session) => {
-        if (session?.user) {
-          const profile = await fetchProfileForAuthUser(session.user);
-          set({
-            user: profile,
-            isAuthenticated: true,
-            token: session.access_token,
-            isAuthReady: true,
-          });
-        } else {
-          set({
-            user: null,
-            isAuthenticated: false,
-            token: null,
-            isAuthReady: true,
-          });
-        }
-      });
-    }
-  },
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('codepulse_active_user_id', selectedUser.id);
+        localStorage.setItem('codepulse_active_role', selectedUser.role);
+      }
 
-  login: async (email: string, password: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.');
-    }
-
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-    if (!data.user || !data.session) {
-      throw new Error('Unable to establish an authenticated session.');
-    }
-
-    const profile = await fetchProfileForAuthUser(data.user);
-    set({
-      user: profile,
-      isAuthenticated: true,
-      token: data.session.access_token,
-      isAuthReady: true,
-      notificationMessage: `Signed in as ${profile.name}`,
-    });
-    return profile;
-  },
-
-  signUp: async (name: string, email: string, password: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured.');
-    }
-
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(),
-      password,
-      options: {
-        data: {
-          full_name: name.trim(),
-        },
-        emailRedirectTo: `${window.location.origin}/login`,
-      },
-    });
-
-    if (error) {
-      throw new Error(error.message);
-    }
-
-    if (data.session && data.user) {
-      const profile = await fetchProfileForAuthUser(data.user);
       set({
-        user: profile,
+        user: selectedUser,
         isAuthenticated: true,
-        token: data.session.access_token,
-        isAuthReady: true,
-        notificationMessage: `Welcome, ${profile.name}`,
+        token: 'mock_jwt_session_token_xyz_99',
+        notificationMessage: `Logged in as ${selectedUser.name}`,
       });
-      return { user: profile, needsEmailConfirmation: false };
-    }
+      return selectedUser;
+    },
 
-    return { user: null, needsEmailConfirmation: true };
-  },
+    logout: () => {
+      if (typeof window !== 'undefined') {
+        localStorage.removeItem('codepulse_active_user_id');
+        localStorage.removeItem('codepulse_active_role');
+      }
+      set({ user: null, isAuthenticated: false, token: null, notificationMessage: null });
+    },
 
-  loginWithGoogle: async () => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured.');
-    }
-    const { error } = await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: {
-        redirectTo: window.location.origin,
-      },
-    });
-    if (error) {
-      throw new Error(error.message);
-    }
-  },
+    switchRole: (role: UserRole) => {
+      const normalizedRole = role === 'ADMIN' ? 'DEPARTMENT_COORDINATOR' : role;
+      const newUser = MOCK_USERS[normalizedRole] || MOCK_USERS[role] || ALL_DEMO_ACCOUNTS[8];
 
-  resetPassword: async (email: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured.');
-    }
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/reset-password`,
-    });
-    if (error) {
-      throw new Error(error.message);
-    }
-  },
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('codepulse_active_user_id', newUser.id);
+        localStorage.setItem('codepulse_active_role', newUser.role);
+      }
 
-  updatePassword: async (newPassword: string) => {
-    if (!isSupabaseConfigured || !supabase) {
-      throw new Error('Supabase is not configured.');
-    }
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) {
-      throw new Error(error.message);
-    }
-  },
+      set({
+        user: newUser,
+        isAuthenticated: true,
+        notificationMessage: `Switched active persona to ${newUser.name}`,
+      });
+      return newUser;
+    },
 
-  logout: async () => {
-    if (supabase) {
-      await supabase.auth.signOut().catch(() => undefined);
-    }
-    set({ user: null, isAuthenticated: false, token: null, notificationMessage: null });
-  },
+    switchAccount: (accountOrId: User | string) => {
+      let targetUser: User | undefined;
+      if (typeof accountOrId === 'string') {
+        targetUser = ALL_DEMO_ACCOUNTS.find((u) => u.id === accountOrId);
+        if (!targetUser) {
+          // Check by role key if passed
+          targetUser = MOCK_USERS[accountOrId];
+        }
+      } else {
+        targetUser = accountOrId;
+      }
 
-  clearNotification: () => set({ notificationMessage: null }),
+      if (!targetUser) {
+        targetUser = ALL_DEMO_ACCOUNTS[8]; // Fallback
+      }
 
-  updateUserProfile: async (updates: Partial<User>) => {
-    const current = get().user;
-    if (!current) return;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('codepulse_active_user_id', targetUser.id);
+        localStorage.setItem('codepulse_active_role', targetUser.role);
+      }
 
-    if (supabase) {
-      await supabase
-        .from('profiles')
-        .update({
-          ...(updates.name !== undefined ? { name: updates.name } : {}),
-          ...(updates.phone !== undefined ? { phone: updates.phone } : {}),
-          ...(updates.bio !== undefined ? { bio: updates.bio } : {}),
-          ...(updates.avatar !== undefined ? { avatar: updates.avatar } : {}),
-        })
-        .eq('id', current.id);
-    }
+      set({
+        user: targetUser,
+        isAuthenticated: true,
+        notificationMessage: `Switched account to ${targetUser.name}`,
+      });
+      return targetUser;
+    },
 
-    set({
-      user: { ...current, ...updates },
-      notificationMessage: 'Profile settings saved',
-    });
-  },
-}));
+    clearNotification: () => set({ notificationMessage: null }),
+
+    updateUserProfile: (updates: Partial<User>) => {
+      set((state) => {
+        if (!state.user) return { user: null };
+        const updated = { ...state.user, ...updates };
+        return { user: updated };
+      });
+    },
+  };
+});
+
