@@ -43,10 +43,19 @@ import { AdminNotificationsPage, AdminSettingsPage } from '@/pages/admin/AdminNo
 // Instructor Pages
 import {
   InstructorDashboardPage,
-  InstructorBatchesPage,
-  InstructorStudentsPage,
   InstructorQuestionsPage,
 } from '@/pages/instructor/InstructorDashboardPage';
+import { InstructorBatchesPage } from '@/pages/instructor/InstructorBatchesPage';
+import { InstructorStudentsPage } from '@/pages/instructor/InstructorStudentsPage';
+import {
+  InstructorClassesPage,
+  InstructorChallengesPage,
+  InstructorSubmissionsPage,
+  InstructorEvaluationsPage,
+  InstructorAnnouncementsPage,
+  InstructorPerformancePage,
+  InstructorProfilePage,
+} from '@/pages/instructor/InstructorPartOneShells';
 import { InstructorQuestionCreateEditPage } from '@/pages/instructor/InstructorQuestionCreateEditPage';
 import { InstructorAssessmentsPage } from '@/pages/instructor/InstructorAssessmentsPage';
 import { InstructorAssessmentBuilderPage } from '@/pages/instructor/InstructorAssessmentBuilderPage';
@@ -192,10 +201,12 @@ export const AppRouter: React.FC = () => {
         >
           <Route index element={<Navigate to="/instructor/dashboard" replace />} />
           <Route path="dashboard" element={<InstructorDashboardPage />} />
+          <Route path="classes" element={<InstructorClassesPage />} />
           <Route path="batches" element={<InstructorBatchesPage />} />
           <Route path="students" element={<InstructorStudentsPage />} />
           <Route path="questions" element={<InstructorQuestionsPage />} />
           <Route path="questions/new" element={<InstructorQuestionCreateEditPage />} />
+          <Route path="challenges" element={<InstructorChallengesPage />} />
           <Route path="problem-library" element={<ProblemLibraryPage role="INSTRUCTOR" />} />
           <Route path="problem-library/:problemId" element={<ProblemWorkspacePage role="INSTRUCTOR" />} />
           <Route path="assessments" element={<InstructorAssessmentsPage />} />
@@ -208,10 +219,15 @@ export const AppRouter: React.FC = () => {
           <Route path="live-sessions" element={<InstructorLiveSessionsPage />} />
           <Route path="live-classroom" element={<InstructorLiveClassroomPage />} />
           <Route path="live-classroom/:id" element={<InstructorLiveClassroomPage />} />
+          <Route path="submissions" element={<InstructorSubmissionsPage />} />
+          <Route path="evaluations" element={<InstructorEvaluationsPage />} />
+          <Route path="announcements" element={<InstructorAnnouncementsPage />} />
+          <Route path="performance" element={<InstructorPerformancePage />} />
           <Route path="analytics" element={<InstructorAnalyticsPage />} />
           <Route path="leaderboard" element={<LeaderboardPage />} />
           <Route path="reports" element={<InstructorReportsPage />} />
           <Route path="notifications" element={<InstructorNotificationsPage />} />
+          <Route path="profile" element={<InstructorProfilePage />} />
           <Route path="settings" element={<InstructorSettingsPage />} />
         </Route>
 
