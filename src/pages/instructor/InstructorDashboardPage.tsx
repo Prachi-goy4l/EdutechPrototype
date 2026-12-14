@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -10,12 +10,16 @@ import {
   CheckCircle2,
   ClipboardCheck,
   Clock,
+  Copy,
+  Edit3,
+  EyeOff,
   FileCode2,
   FileText,
   Layers,
   Plus,
   Radio,
   RefreshCw,
+  Search,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -36,6 +40,7 @@ import { StatCard } from '@/components/ui/StatCard';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { Input } from '@/components/ui/Input';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { useAuthStore } from '@/stores/useAuthStore';
@@ -604,20 +609,89 @@ export const InstructorDashboardPage: React.FC = () => {
 };
 
 export const InstructorQuestionsPage: React.FC = () => {
+  const { user } = useAuthStore();
   const [questions, setQuestions] = useState<Question[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [search, setSearch] = useState('');
+  const [difficultyFilter, setDifficultyFilter] = useState<'ALL' | 'EASY' | 'MEDIUM' | 'HARD'>('ALL');
+  const [topicFilter, setTopicFilter] = useState('ALL');
+  const [ownerFilter, setOwnerFilter] = useState<'ALL' | 'MINE'>('ALL');
+
+  const loadQuestions = useCallback(async () => {
+    if (!user) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await instructorService.getScopedQuestions(user);
+      setQuestions(res.questions);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load Question Bank.');
+    } finally {
+      setLoading(false);
+    }
+  }, [user]);
 
   useEffect(() => {
-    questionService.getQuestions().then(setQuestions);
-  }, []);
+    loadQuestions();
+  }, [loadQuestions]);
+
+  const topics = useMemo(
+    () => Array.from(new Set(questions.map((q) => q.topic).filter(Boolean))).sort(),
+    [questions]
+  );
+
+  const isOwnedByMe = useCallback(
+    (q: Question) =>
+      Boolean(
+        user &&
+          ((q.authorId && q.authorId === user.id) ||
+            (q.authorName && q.authorName.toLowerCase() === user.name.toLowerCase()))
+      ),
+    [user]
+  );
+
+  const filteredQuestions = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return questions.filter((q) => {
+      const matchesDiff = difficultyFilter === 'ALL' || q.difficulty === difficultyFilter;
+      const matchesTopic = topicFilter === 'ALL' || q.topic === topicFilter;
+      const matchesOwner = ownerFilter === 'ALL' || isOwnedByMe(q);
+      const matchesSearch =
+        !query ||
+        q.title.toLowerCase().includes(query) ||
+        q.topic.toLowerCase().includes(query) ||
+        q.description.toLowerCase().includes(query);
+      return matchesDiff && matchesTopic && matchesOwner && matchesSearch;
+    });
+  }, [questions, difficultyFilter, topicFilter, ownerFilter, search, isOwnedByMe]);
+
+  const handleDuplicate = async (q: Question) => {
+    if (!user) return;
+    try {
+      await instructorService.createScopedQuestion(user, {
+        ...q,
+        id: undefined,
+        title: `${q.title} (Copy)`,
+        status: 'DRAFT',
+      });
+      await loadQuestions();
+    } catch (err: any) {
+      setError(err?.message || 'Unable to duplicate question.');
+    }
+  };
 
   const handleDeleteQuestion = async (question: Question) => {
+    if (!user) return;
     if (!window.confirm(`Delete "${question.title}" from the question bank? This cannot be undone.`)) {
       return;
     }
-
-    const deleted = await questionService.deleteQuestion(question.id);
-    if (deleted) {
+    try {
+      await instructorService.deleteScopedQuestion(user, question.id);
       setQuestions((current) => current.filter((item) => item.id !== question.id));
+    } catch (err: any) {
+      setError(err?.message || 'Unable to delete question.');
     }
   };
 
@@ -625,9 +699,11 @@ export const InstructorQuestionsPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Question Bank & Test Suites</h2>
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">
+            Question Bank Management
+          </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-            Create coding problems, define hidden test cases, and manage starter code templates.
+            Create & edit programming questions, public examples, protected hidden test cases, and reuse across assessments.
           </p>
         </div>
         <Link to="/instructor/questions/new">
@@ -638,61 +714,193 @@ export const InstructorQuestionsPage: React.FC = () => {
         </Link>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {questions.map((q) => (
-          <Card key={q.id} className="p-5 flex flex-col justify-between space-y-4" hoverable>
-            <div className="space-y-3">
-              <div className="flex items-start justify-between">
-                <Badge
-                  variant={
-                    q.difficulty === 'EASY'
-                      ? 'success'
-                      : q.difficulty === 'MEDIUM'
-                      ? 'warning'
-                      : 'danger'
-                  }
-                  size="sm"
-                >
-                  {q.difficulty}
-                </Badge>
-                <span className="font-mono text-xs font-bold text-[var(--text-primary)]">{q.points} PTS</span>
-              </div>
-              <h3 className="font-bold text-[var(--text-primary)] text-sm">{q.title}</h3>
-              <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{q.description}</p>
-            </div>
+      {/* Filters */}
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="w-full md:max-w-xs">
+            <Input
+              placeholder="Search questions by title, topic..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              icon={<Search className="w-4 h-4 text-[var(--text-muted)]" />}
+            />
+          </div>
 
-            <div className="space-y-2 pt-3 border-t border-[var(--border-default)] text-xs">
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span className="text-[var(--text-muted)]">Topic:</span>
-                <span className="text-[var(--text-primary)]">{q.topic}</span>
-              </div>
-              <div className="flex justify-between text-[var(--text-secondary)]">
-                <span className="text-[var(--text-muted)]">Test Cases:</span>
-                <span className="font-mono font-bold text-[var(--text-primary)]">{q.testCases?.length || 3} Cases</span>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant={ownerFilter === 'ALL' ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => setOwnerFilter('ALL')}
+            >
+              All Questions ({questions.length})
+            </Button>
+            <Button
+              variant={ownerFilter === 'MINE' ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => setOwnerFilter('MINE')}
+            >
+              Created by Me ({questions.filter(isOwnedByMe).length})
+            </Button>
+            <Button variant="ghost" size="icon" onClick={loadQuestions} title="Refresh">
+              <RefreshCw className="w-4 h-4" />
+            </Button>
+          </div>
+        </div>
 
-            <div className="pt-2 flex gap-2">
-              <Link to="/instructor/questions/new" className="flex-1">
-                <Button variant="outline" size="sm" className="w-full">
-                  Edit Problem & Tests
-                </Button>
-              </Link>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => handleDeleteQuestion(q)}
-                aria-label={`Delete ${q.title}`}
-                title="Delete problem"
-                className="text-rose-600 hover:text-white hover:bg-rose-600"
-              >
-                <Trash2 className="w-4 h-4" />
-              </Button>
-            </div>
-          </Card>
-        ))}
-      </div>
+        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-default)]">
+          {(['ALL', 'EASY', 'MEDIUM', 'HARD'] as const).map((diff) => (
+            <Button
+              key={diff}
+              variant={difficultyFilter === diff ? 'primary' : 'outline'}
+              size="sm"
+              onClick={() => setDifficultyFilter(diff)}
+            >
+              {diff}
+            </Button>
+          ))}
+
+          <select
+            value={topicFilter}
+            onChange={(e) => setTopicFilter(e.target.value)}
+            aria-label="Filter by topic"
+            className="bg-[var(--input-bg)] border border-[var(--border-default)] rounded-lg px-3 py-1.5 text-xs text-[var(--text-primary)]"
+          >
+            <option value="ALL">All Categories</option>
+            {topics.map((t) => (
+              <option key={t} value={t}>
+                {t}
+              </option>
+            ))}
+          </select>
+        </div>
+      </Card>
+
+      {loading ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-56 rounded-2xl" />
+          ))}
+        </div>
+      ) : error ? (
+        <Card className="p-8 text-center space-y-3">
+          <AlertCircle className="w-8 h-8 text-rose-500 mx-auto" />
+          <p className="text-sm font-semibold text-[var(--text-primary)]">{error}</p>
+          <Button variant="primary" size="sm" onClick={loadQuestions}>
+            Retry
+          </Button>
+        </Card>
+      ) : filteredQuestions.length === 0 ? (
+        <Card className="p-10 text-center space-y-3">
+          <FileCode2 className="w-8 h-8 text-[var(--text-muted)] mx-auto" />
+          <p className="text-sm font-semibold text-[var(--text-primary)]">No questions match your filters</p>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Create a new programming question with public examples and hidden test cases.
+          </p>
+          <Link to="/instructor/questions/new">
+            <Button variant="primary" size="sm">
+              <Plus className="w-4 h-4 mr-1.5" />
+              Create Problem
+            </Button>
+          </Link>
+        </Card>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredQuestions.map((q) => {
+            const hiddenCount = (q.testCases || []).filter((t) => t.isHidden).length;
+            const publicCount = (q.testCases || []).length - hiddenCount;
+            const mine = isOwnedByMe(q);
+
+            return (
+              <Card key={q.id} className="p-5 flex flex-col justify-between space-y-4" hoverable>
+                <div className="space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge
+                        variant={
+                          q.difficulty === 'EASY'
+                            ? 'success'
+                            : q.difficulty === 'MEDIUM'
+                            ? 'warning'
+                            : 'danger'
+                        }
+                        size="sm"
+                      >
+                        {q.difficulty}
+                      </Badge>
+                      {mine && (
+                        <Badge variant="primary" size="sm">
+                          Mine
+                        </Badge>
+                      )}
+                      {q.isChallenge && (
+                        <Badge variant="purple" size="sm">
+                          Challenge
+                        </Badge>
+                      )}
+                    </div>
+                    <span className="font-mono text-xs font-bold text-[var(--text-primary)]">
+                      {q.points} PTS
+                    </span>
+                  </div>
+                  <h3 className="font-bold text-[var(--text-primary)] text-sm">{q.title}</h3>
+                  <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{q.description}</p>
+                </div>
+
+                <div className="space-y-2 pt-3 border-t border-[var(--border-default)] text-xs">
+                  <div className="flex justify-between text-[var(--text-secondary)]">
+                    <span className="text-[var(--text-muted)]">Category:</span>
+                    <span className="text-[var(--text-primary)]">{q.topic}</span>
+                  </div>
+                  <div className="flex justify-between text-[var(--text-secondary)]">
+                    <span className="text-[var(--text-muted)]">Test Cases:</span>
+                    <span className="font-mono font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                      {publicCount} Public ·{' '}
+                      <span className="inline-flex items-center gap-0.5 text-amber-500">
+                        <EyeOff className="w-3 h-3" /> {hiddenCount} Hidden
+                      </span>
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-[var(--text-secondary)]">
+                    <span className="text-[var(--text-muted)]">Limits:</span>
+                    <span className="font-mono text-[var(--text-primary)]">
+                      {q.timeLimitMs ?? 2000}ms · {q.memoryLimitMb ?? 256}MB
+                    </span>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex gap-2">
+                  <Link to={`/instructor/questions/${q.id}/edit`} className="flex-1">
+                    <Button variant="outline" size="sm" className="w-full">
+                      <Edit3 className="w-3.5 h-3.5 mr-1" />
+                      Edit
+                    </Button>
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleDuplicate(q)}
+                    title="Duplicate problem"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => handleDeleteQuestion(q)}
+                    aria-label={`Delete ${q.title}`}
+                    title="Delete problem"
+                    className="text-rose-600 hover:text-white hover:bg-rose-600"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </Button>
+                </div>
+              </Card>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

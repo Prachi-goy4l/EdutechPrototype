@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
   Video,
@@ -21,12 +21,16 @@ import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { useLiveClassStore } from '@/stores/useLiveClassStore';
 import { useAuthStore } from '@/stores/useAuthStore';
+import { instructorService } from '@/services/instructorService';
+import { Batch } from '@/types';
 
 export const InstructorLiveSessionsPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { classes, startLiveClass, getLiveClasses, getScheduledClasses, getEndedClasses } = useLiveClassStore();
 
+  const [assignedBatches, setAssignedBatches] = useState<Batch[]>([]);
+  const [selectedBatchId, setSelectedBatchId] = useState('');
   const [showScheduleModal, setShowScheduleModal] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newTopic, setNewTopic] = useState('');
@@ -34,21 +38,41 @@ export const InstructorLiveSessionsPage: React.FC = () => {
   const [newTime, setNewTime] = useState('16:00 EST');
   const [newDuration, setNewDuration] = useState('90');
 
-  const liveClasses = getLiveClasses();
-  const scheduledClasses = getScheduledClasses();
-  const endedClasses = getEndedClasses();
+  useEffect(() => {
+    if (!user) return;
+    instructorService.getAssignedBatches(user).then((res) => {
+      setAssignedBatches(res.batches);
+      if (res.batches.length > 0) {
+        setSelectedBatchId((prev) => prev || res.batches[0].id);
+      }
+    });
+  }, [user]);
+
+  const assignedBatchIds = new Set(assignedBatches.map((b) => b.id));
+  const liveClasses = getLiveClasses().filter(
+    (c) => !c.batchId || assignedBatchIds.has(c.batchId) || c.instructorId === user?.id
+  );
+  const scheduledClasses = getScheduledClasses().filter(
+    (c) => !c.batchId || assignedBatchIds.has(c.batchId) || c.instructorId === user?.id
+  );
+  const endedClasses = getEndedClasses().filter(
+    (c) => !c.batchId || assignedBatchIds.has(c.batchId) || c.instructorId === user?.id
+  );
   const activeClass = liveClasses[0];
 
   const handleLaunchInstantClass = () => {
+    const batch = assignedBatches.find((b) => b.id === selectedBatchId) || assignedBatches[0];
     const launched = startLiveClass({
-      title: 'Live Lab: Dynamic Programming & Graph Optimization',
-      topic: 'Memoization, Tabulation & Bellman-Ford Shortest Path',
-      description: 'Live interactive coding lecture with real-time TypeScript sandbox execution and student Q&A.',
-      instructorId: user?.id || 'usr_inst_01',
-      instructorName: user?.name || 'Dr. Elena Rostova',
-      instructorAvatar: user?.avatar || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+      batchId: batch?.id || '',
+      batchName: batch?.name || 'Assigned Cohort',
+      title: 'Live Lab: Interactive Coding & Algorithms Session',
+      topic: 'Live Problem Solving & Code Walkthrough',
+      description: 'Live interactive coding lecture with real-time sandbox execution and student Q&A.',
+      instructorId: user?.id || '',
+      instructorName: user?.name || 'Instructor',
+      instructorAvatar: user?.avatar || '',
       durationMinutes: 90,
-      tags: ['DP', 'Graphs', 'Algorithms', 'TypeScript'],
+      tags: ['LiveClass', 'Algorithms', 'CodingLab'],
     });
 
     navigate(`/instructor/live-classroom/${launched.id}`);
@@ -57,16 +81,21 @@ export const InstructorLiveSessionsPage: React.FC = () => {
   const handleScheduleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim()) return;
+    const batch = assignedBatches.find((b) => b.id === selectedBatchId) || assignedBatches[0];
 
     const launched = startLiveClass({
+      batchId: batch?.id || '',
+      batchName: batch?.name || 'Assigned Cohort',
       title: newTitle.trim(),
-      topic: newTopic.trim() || 'Core Algorithm & System Design Workshop',
+      topic: newTopic.trim() || 'Live Interactive Workshop',
       description: 'Scheduled live lecture for cohort students with interactive shared Monaco code editor.',
-      instructorId: user?.id || 'usr_inst_01',
-      instructorName: user?.name || 'Dr. Elena Rostova',
-      instructorAvatar: user?.avatar || 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80',
+      instructorId: user?.id || '',
+      instructorName: user?.name || 'Instructor',
+      instructorAvatar: user?.avatar || '',
+      scheduledDate: newDate,
+      scheduledTime: newTime,
       durationMinutes: parseInt(newDuration, 10) || 90,
-      tags: ['LiveClass', 'Lecture', 'CodePulse'],
+      tags: ['LiveClass', 'Lecture'],
     });
 
     setShowScheduleModal(false);
@@ -135,6 +164,25 @@ export const InstructorLiveSessionsPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleScheduleSubmit} className="space-y-3.5 text-xs">
+              <div>
+                <label className="block text-[var(--text-primary)] font-semibold mb-1">Assigned Batch</label>
+                <select
+                  value={selectedBatchId}
+                  onChange={(e) => setSelectedBatchId(e.target.value)}
+                  required={assignedBatches.length > 0}
+                  className="w-full bg-[var(--bg-muted)] border border-[var(--border-default)] focus:border-[var(--border-hover)] rounded-xl px-3 py-2 text-[var(--text-primary)] focus:outline-none"
+                >
+                  {assignedBatches.length === 0 ? (
+                    <option value="">Personal Studio Session</option>
+                  ) : (
+                    assignedBatches.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.code} — {b.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
               <div>
                 <label className="block text-[var(--text-primary)] font-semibold mb-1">Class Title</label>
                 <input

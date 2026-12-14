@@ -6,13 +6,10 @@ import {
   BarChart3,
   Building2,
   CheckCircle2,
-  ClipboardCheck,
   GraduationCap,
   Layers,
   Mail,
   Megaphone,
-  Terminal,
-  Trophy,
   User as UserIcon,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -97,63 +94,6 @@ const ModuleShellCard: React.FC<ModuleShellProps> = ({
       </div>
     </Card>
   </div>
-);
-
-export const InstructorChallengesPage: React.FC = () => (
-  <ModuleShellCard
-    badge="Academic Management · Scheduled Next"
-    title="Coding Challenges"
-    description="Create timed programming challenges, configure difficulty points and curated test suites, and monitor batch participation."
-    icon={<Trophy className="w-6 h-6" />}
-    primaryCta={{ label: 'Open Question Bank', to: '/instructor/questions' }}
-    secondaryCta={{ label: 'View Problem Library', to: '/instructor/problem-library' }}
-    capabilities={[
-      'Difficulty & point configuration',
-      'Category & tag management',
-      'Hidden & sample test cases',
-      'Batch participation leaderboard',
-      'Live challenge status monitoring',
-      'Reusable challenge problem sets',
-    ]}
-  />
-);
-
-export const InstructorSubmissionsPage: React.FC = () => (
-  <ModuleShellCard
-    badge="Classroom & Evaluation · Scheduled Next"
-    title="Student Submissions"
-    description="Inspect student code executions across assigned batches with language, verdict, runtime, memory usage, and compiler output."
-    icon={<Terminal className="w-6 h-6" />}
-    primaryCta={{ label: 'Review Assignments', to: '/instructor/assignments' }}
-    secondaryCta={{ label: 'Student Profiles', to: '/instructor/students' }}
-    capabilities={[
-      'Source code inspection viewer',
-      'Execution status & test-case breakdown',
-      'Runtime (ms) & memory (KB) metrics',
-      'Compilation & stderr error logs',
-      'Filter by batch, student, or verdict',
-      'Protected hidden test-case verification',
-    ]}
-  />
-);
-
-export const InstructorEvaluationsPage: React.FC = () => (
-  <ModuleShellCard
-    badge="Classroom & Evaluation · Scheduled Next"
-    title="Evaluation & Grading"
-    description="Evaluate pending assignment turn-ins and subjective coding assessments, award manual scores, and maintain audit grading history."
-    icon={<ClipboardCheck className="w-6 h-6" />}
-    primaryCta={{ label: 'Grade Assignments', to: '/instructor/assignments' }}
-    secondaryCta={{ label: 'Monitor Assessments', to: '/instructor/assessments' }}
-    capabilities={[
-      'Pending grading queue by batch',
-      'Inline code review & rubric marks',
-      'Personalized instructor feedback',
-      'Full evaluation & audit trail',
-      'Assessment override & regrading',
-      'Student score synchronization',
-    ]}
-  />
 );
 
 export const InstructorAnnouncementsPage: React.FC = () => (

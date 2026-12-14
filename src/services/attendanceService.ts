@@ -91,6 +91,19 @@ class AttendanceService {
     await new Promise((r) => setTimeout(r, 80));
     return this.records.filter((r) => r.studentId === studentId);
   }
+
+  async upsertRecords(entries: AttendanceRecord[]): Promise<void> {
+    entries.forEach((entry) => {
+      const idx = this.records.findIndex(
+        (r) => r.classId === entry.classId && r.studentId === entry.studentId
+      );
+      if (idx >= 0) {
+        this.records[idx] = { ...this.records[idx], ...entry };
+      } else {
+        this.records.unshift(entry);
+      }
+    });
+  }
 }
 
 export const attendanceService = new AttendanceService();

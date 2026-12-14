@@ -55,7 +55,7 @@ class QuestionService {
   async createQuestion(data: Partial<Question>): Promise<Question> {
     await new Promise((r) => setTimeout(r, 200));
     const newQuestion: Question = {
-      id: `q_${Date.now()}`,
+      id: data.id || `q_${Date.now()}`,
       title: data.title || 'Untitled Problem',
       slug: (data.title || 'untitled-problem')
         .toLowerCase()
@@ -73,6 +73,10 @@ class QuestionService {
         java: '',
       }),
       points: data.points || 100,
+      isChallenge: data.isChallenge ?? false,
+      timeLimitMs: data.timeLimitMs ?? 2000,
+      memoryLimitMb: data.memoryLimitMb ?? 256,
+      authorId: data.authorId,
       status: data.status || 'PUBLISHED',
       description: data.description || 'Provide problem description here.',
       examples: data.examples || [],
@@ -88,7 +92,7 @@ class QuestionService {
       createdAt: new Date().toISOString(),
       acceptanceRate: 100,
       submissionsCount: 0,
-      authorName: data.authorName || 'Dr. Elena Rostova',
+      authorName: data.authorName || 'Faculty Instructor',
     };
 
     this.questions.unshift(newQuestion);

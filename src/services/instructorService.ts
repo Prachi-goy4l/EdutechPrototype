@@ -3,10 +3,13 @@ import {
   Assessment,
   Assignment,
   AssignmentSubmission,
+  AttendanceRecord,
   Batch,
   ClassSession,
   LiveClassRoom,
+  Question,
   Submission,
+  TestCase,
   User,
 } from '@/types';
 import { batchService } from './batchService';
@@ -15,6 +18,7 @@ import { assessmentService } from './assessmentService';
 import { assignmentService } from './assignmentService';
 import { submissionService } from './submissionService';
 import { attendanceService } from './attendanceService';
+import { questionService } from './questionService';
 
 export interface InstructorBatchDetails extends Batch {
   departmentName: string;
@@ -343,6 +347,10 @@ async function fetchAssignedFromSupabase(instructor: User): Promise<{
         testCaseResults: Array.isArray(s.test_case_results) ? s.test_case_results : [],
         compilerMessage: s.compiler_message ?? undefined,
         runtimeError: s.runtime_error ?? undefined,
+        manualMarks: s.manual_marks ?? undefined,
+        evaluatorFeedback: s.evaluator_feedback ?? undefined,
+        evaluatedBy: s.evaluated_by ?? undefined,
+        evaluatedAt: s.evaluated_at ?? undefined,
       };
     });
 
@@ -1095,6 +1103,307 @@ class InstructorService {
     });
     await this.logAudit(instructor, 'GRADE_ASSIGNMENT', 'assignment_submission', submissionId, {
       grade,
+    });
+    return updated;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 5: Live Classroom Attendance Tracking
+  // ---------------------------------------------------------------------------
+  async recordLiveAttendance(
+    instructor: User,
+    room: LiveClassRoom,
+    statuses?: Record<string, 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED'>
+  ): Promise<number> {
+    const entries: AttendanceRecord[] = room.participants
+      .filter((p) => p.role === 'STUDENT')
+      .map((p) => ({
+        id: `att_${p.id}_${room.id}`,
+        studentId: p.id,
+        studentName: p.name,
+        studentEmail: p.email || '',
+        batchId: room.batchId || '',
+        classId: room.id,
+        classTitle: room.title,
+        date: room.scheduledDate || new Date().toISOString().split('T')[0],
+        status: statuses?.[p.id] || 'PRESENT',
+        durationMinutes: room.durationMinutes,
+      }));
+
+    if (entries.length > 0) {
+      await attendanceService.upsertRecords(entries);
+    }
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      await supabase
+        .from('class_sessions')
+        .update({
+          attendance_count: entries.filter((e) => e.status === 'PRESENT' || e.status === 'LATE').length,
+          ...(room.recordingUrl ? { recording_url: room.recordingUrl } : {}),
+        })
+        .eq('id', room.id)
+        .then(() => undefined, () => undefined);
+    }
+
+    await this.logAudit(instructor, 'RECORD_LIVE_ATTENDANCE', 'live_class', room.id, {
+      count: entries.length,
+    });
+    return entries.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Modules 8 & 9: Question Bank & Coding Challenge Management
+  // ---------------------------------------------------------------------------
+  async getScopedQuestions(
+    instructor: User,
+    opts?: { isChallenge?: boolean }
+  ): Promise<{ questions: Question[]; dataSource: 'supabase' | 'local' }> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      let query = supabase
+        .from('questions')
+        .select('*, question_test_cases(*)')
+        .order('created_at', { ascending: false });
+
+      if (opts?.isChallenge !== undefined) {
+        query = query.eq('is_challenge', opts.isChallenge);
+      }
+
+      const { data: qRows, error } = await query;
+      if (!error && Array.isArray(qRows)) {
+        const mapped: Question[] = qRows.map((q: any) => ({
+          id: q.id,
+          title: q.title,
+          slug: q.slug,
+          type: q.type,
+          topic: q.topic,
+          subtopic: q.subtopic ?? undefined,
+          difficulty: q.difficulty,
+          languages: Array.isArray(q.languages) ? q.languages : ['typescript', 'javascript', 'python'],
+          points: q.points ?? 100,
+          isChallenge: Boolean(q.is_challenge),
+          timeLimitMs: q.time_limit_ms ?? 2000,
+          memoryLimitMb: q.memory_limit_mb ?? 256,
+          authorId: q.author_id ?? undefined,
+          authorName: q.author_name ?? undefined,
+          status: q.status,
+          description: q.description,
+          examples: Array.isArray(q.examples) ? q.examples : [],
+          constraints: Array.isArray(q.constraints) ? q.constraints : [],
+          starterCode: q.starter_code || {},
+          testCases: Array.isArray(q.question_test_cases)
+            ? q.question_test_cases
+                .sort((a: any, b: any) => (a.sort_order ?? 0) - (b.sort_order ?? 0))
+                .map((tc: any) => ({
+                  id: tc.id,
+                  input: tc.input,
+                  expectedOutput: tc.expected_output,
+                  isHidden: Boolean(tc.is_hidden),
+                  explanation: tc.explanation ?? undefined,
+                }))
+            : [],
+          createdAt: q.created_at,
+          updatedAt: q.updated_at,
+        }));
+        return { questions: mapped, dataSource: 'supabase' };
+      }
+    }
+
+    const all = await questionService.getQuestions();
+    const filtered =
+      opts?.isChallenge === undefined
+        ? all
+        : all.filter((q) => Boolean(q.isChallenge) === opts.isChallenge);
+    return { questions: filtered, dataSource: 'local' };
+  }
+
+  async createScopedQuestion(instructor: User, payload: Partial<Question>): Promise<Question> {
+    const id = payload.id || `q_${Date.now()}`;
+    const slug = (payload.title || 'untitled-problem')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '') + `-${id.slice(-4)}`;
+
+    const testCases: TestCase[] = payload.testCases || [];
+
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('questions').insert({
+        id,
+        title: payload.title || 'Untitled Problem',
+        slug,
+        type: payload.type || 'CODING',
+        topic: payload.topic || 'Algorithms',
+        subtopic: payload.subtopic || null,
+        difficulty: payload.difficulty || 'MEDIUM',
+        languages: payload.languages || Object.keys(payload.starterCode || {}),
+        points: payload.points ?? 100,
+        is_challenge: Boolean(payload.isChallenge),
+        status: payload.status || 'PUBLISHED',
+        description: payload.description || '',
+        examples: payload.examples || [],
+        constraints: payload.constraints || [],
+        starter_code: payload.starterCode || {},
+        time_limit_ms: payload.timeLimitMs ?? 2000,
+        memory_limit_mb: payload.memoryLimitMb ?? 256,
+        author_id: instructor.id,
+        author_name: instructor.name,
+      });
+      if (error) throw new Error(error.message);
+
+      if (testCases.length > 0) {
+        const tcRows = testCases.map((tc, idx) => ({
+          id: tc.id || `tc_${id}_${idx}`,
+          question_id: id,
+          input: tc.input,
+          expected_output: tc.expectedOutput,
+          is_hidden: Boolean(tc.isHidden),
+          explanation: tc.explanation || null,
+          time_limit_ms: payload.timeLimitMs ?? 2000,
+          memory_limit_mb: payload.memoryLimitMb ?? 256,
+          sort_order: idx,
+        }));
+        const { error: tcError } = await supabase.from('question_test_cases').insert(tcRows);
+        if (tcError) throw new Error(tcError.message);
+      }
+    }
+
+    const created = await questionService.createQuestion({
+      ...payload,
+      id,
+      slug,
+      authorId: instructor.id,
+      authorName: instructor.name,
+    });
+    await this.logAudit(
+      instructor,
+      payload.isChallenge ? 'CREATE_CHALLENGE' : 'CREATE_QUESTION',
+      'question',
+      created.id,
+      { difficulty: created.difficulty, testCasesCount: testCases.length }
+    );
+    return created;
+  }
+
+  async updateScopedQuestion(
+    instructor: User,
+    questionId: string,
+    updates: Partial<Question>
+  ): Promise<Question> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const dbUpdates: Record<string, unknown> = {
+        updated_at: new Date().toISOString(),
+      };
+      if (updates.title !== undefined) dbUpdates.title = updates.title;
+      if (updates.topic !== undefined) dbUpdates.topic = updates.topic;
+      if (updates.difficulty !== undefined) dbUpdates.difficulty = updates.difficulty;
+      if (updates.points !== undefined) dbUpdates.points = updates.points;
+      if (updates.status !== undefined) dbUpdates.status = updates.status;
+      if (updates.description !== undefined) dbUpdates.description = updates.description;
+      if (updates.examples !== undefined) dbUpdates.examples = updates.examples;
+      if (updates.constraints !== undefined) dbUpdates.constraints = updates.constraints;
+      if (updates.starterCode !== undefined) dbUpdates.starter_code = updates.starterCode;
+      if (updates.languages !== undefined) dbUpdates.languages = updates.languages;
+      if (updates.timeLimitMs !== undefined) dbUpdates.time_limit_ms = updates.timeLimitMs;
+      if (updates.memoryLimitMb !== undefined) dbUpdates.memory_limit_mb = updates.memoryLimitMb;
+      if (updates.isChallenge !== undefined) dbUpdates.is_challenge = updates.isChallenge;
+
+      const { error } = await supabase.from('questions').update(dbUpdates).eq('id', questionId);
+      if (error) throw new Error(error.message);
+
+      if (updates.testCases) {
+        await supabase.from('question_test_cases').delete().eq('question_id', questionId);
+        if (updates.testCases.length > 0) {
+          await supabase.from('question_test_cases').insert(
+            updates.testCases.map((tc, idx) => ({
+              id: tc.id || `tc_${questionId}_${idx}`,
+              question_id: questionId,
+              input: tc.input,
+              expected_output: tc.expectedOutput,
+              is_hidden: Boolean(tc.isHidden),
+              explanation: tc.explanation || null,
+              time_limit_ms: updates.timeLimitMs ?? 2000,
+              memory_limit_mb: updates.memoryLimitMb ?? 256,
+              sort_order: idx,
+            }))
+          );
+        }
+      }
+    }
+
+    const existing = await questionService.getQuestionById(questionId);
+    const updated = existing
+      ? await questionService.updateQuestion(questionId, updates)
+      : ({ ...(updates as Question), id: questionId } as Question);
+    await this.logAudit(instructor, 'UPDATE_QUESTION', 'question', questionId);
+    return updated;
+  }
+
+  async deleteScopedQuestion(instructor: User, questionId: string): Promise<boolean> {
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase.from('questions').delete().eq('id', questionId);
+      if (error) throw new Error(error.message);
+    }
+    const deleted = await questionService.deleteQuestion(questionId);
+    await this.logAudit(instructor, 'DELETE_QUESTION', 'question', questionId);
+    return deleted;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Module 10: Student Code Submission Inspection & Manual Evaluation
+  // ---------------------------------------------------------------------------
+  async getScopedSubmissions(instructor: User): Promise<{
+    submissions: Submission[];
+    batches: Batch[];
+    students: User[];
+    dataSource: 'supabase' | 'local';
+  }> {
+    const ctx = await fetchAssignedContext(instructor);
+    return {
+      submissions: ctx.submissions,
+      batches: ctx.batches,
+      students: ctx.students,
+      dataSource: ctx.dataSource,
+    };
+  }
+
+  async evaluateCodeSubmission(
+    instructor: User,
+    submissionId: string,
+    manualMarks: number,
+    evaluatorFeedback: string
+  ): Promise<Submission> {
+    const evaluatedAt = new Date().toISOString();
+    if (supabase && (await hasLiveSupabaseSession())) {
+      const { error } = await supabase
+        .from('submissions')
+        .update({
+          manual_marks: manualMarks,
+          score: manualMarks,
+          evaluator_feedback: evaluatorFeedback.trim(),
+          evaluated_by: instructor.id,
+          evaluated_at: evaluatedAt,
+        })
+        .eq('id', submissionId);
+      if (error) throw new Error(error.message);
+    }
+
+    const existing = await submissionService.getSubmissionById(submissionId);
+    const updated = existing
+      ? await submissionService.evaluateSubmission(submissionId, {
+          manualMarks,
+          evaluatorFeedback: evaluatorFeedback.trim(),
+          evaluatedBy: instructor.name,
+        })
+      : ({
+          id: submissionId,
+          manualMarks,
+          score: manualMarks,
+          evaluatorFeedback: evaluatorFeedback.trim(),
+          evaluatedBy: instructor.name,
+          evaluatedAt,
+        } as Submission);
+
+    await this.logAudit(instructor, 'EVALUATE_CODE_SUBMISSION', 'submission', submissionId, {
+      manualMarks,
     });
     return updated;
   }

@@ -50,6 +50,24 @@ class SubmissionService {
   async createSubmission(data: Omit<Submission, 'id' | 'submittedAt'>): Promise<Submission> {
     return this.saveSubmission(data);
   }
+
+  async evaluateSubmission(
+    submissionId: string,
+    evaluation: { manualMarks: number; evaluatorFeedback: string; evaluatedBy: string }
+  ): Promise<Submission> {
+    const idx = this.submissions.findIndex((s) => s.id === submissionId);
+    if (idx === -1) throw new Error('Submission not found');
+    const evaluatedAt = new Date().toISOString();
+    this.submissions[idx] = {
+      ...this.submissions[idx],
+      manualMarks: evaluation.manualMarks,
+      score: evaluation.manualMarks,
+      evaluatorFeedback: evaluation.evaluatorFeedback,
+      evaluatedBy: evaluation.evaluatedBy,
+      evaluatedAt,
+    };
+    return this.submissions[idx];
+  }
 }
 
 export const submissionService = new SubmissionService();

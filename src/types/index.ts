@@ -208,6 +208,10 @@ export interface Question {
   difficulty: Difficulty;
   languages: string[];
   points: number;
+  isChallenge?: boolean;
+  timeLimitMs?: number;
+  memoryLimitMb?: number;
+  authorId?: string;
   status: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
   description: string;
   examples: {
@@ -319,6 +323,10 @@ export interface Submission {
   testCaseResults: TestCaseResult[];
   compilerMessage?: string;
   runtimeError?: string;
+  manualMarks?: number;
+  evaluatorFeedback?: string;
+  evaluatedBy?: string;
+  evaluatedAt?: string;
 }
 
 export interface Assignment {
@@ -527,6 +535,7 @@ export interface LiveClassRoom {
   whiteboardStrokes: LiveWhiteboardStroke[];
   participants: LiveParticipant[];
   recordingUrl?: string;
+  recordingEnabled?: boolean;
 }
 
 export type InterviewType =

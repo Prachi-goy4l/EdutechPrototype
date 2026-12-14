@@ -48,10 +48,10 @@ import {
 import { InstructorBatchesPage } from '@/pages/instructor/InstructorBatchesPage';
 import { InstructorStudentsPage } from '@/pages/instructor/InstructorStudentsPage';
 import { InstructorClassesPage } from '@/pages/instructor/InstructorClassesPage';
+import { InstructorChallengesPage } from '@/pages/instructor/InstructorChallengesPage';
+import { InstructorSubmissionsPage } from '@/pages/instructor/InstructorSubmissionsPage';
+import { InstructorEvaluationsPage } from '@/pages/instructor/InstructorEvaluationsPage';
 import {
-  InstructorChallengesPage,
-  InstructorSubmissionsPage,
-  InstructorEvaluationsPage,
   InstructorAnnouncementsPage,
   InstructorPerformancePage,
   InstructorProfilePage,
@@ -206,6 +206,7 @@ export const AppRouter: React.FC = () => {
           <Route path="students" element={<InstructorStudentsPage />} />
           <Route path="questions" element={<InstructorQuestionsPage />} />
           <Route path="questions/new" element={<InstructorQuestionCreateEditPage />} />
+          <Route path="questions/:id/edit" element={<InstructorQuestionCreateEditPage />} />
           <Route path="challenges" element={<InstructorChallengesPage />} />
           <Route path="problem-library" element={<ProblemLibraryPage role="INSTRUCTOR" />} />
           <Route path="problem-library/:problemId" element={<ProblemWorkspacePage role="INSTRUCTOR" />} />
