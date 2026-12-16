@@ -1,4 +1,8 @@
-const JUDGE0_BASE_URL = (process.env.JUDGE0_BASE_URL || 'https://ce.judge0.com').replace(/\/+$/, '');
+const configuredBaseUrl = process.env.JUDGE0_BASE_URL || 'https://ce.judge0.com';
+const JUDGE0_BASE_URL = (/^https?:\/\//i.test(configuredBaseUrl)
+  ? configuredBaseUrl
+  : `https://${configuredBaseUrl}`
+).replace(/\/+$/, '');
 const POLL_INTERVAL_MS = Number(process.env.JUDGE0_POLL_INTERVAL_MS || 1000);
 const POLL_TIMEOUT_MS = Number(process.env.JUDGE0_POLL_TIMEOUT_MS || 90000);
 
@@ -12,9 +16,9 @@ const LANGUAGE_IDS = {
 
 function headers() {
   const result = { 'Content-Type': 'application/json' };
-  if (process.env.JUDGE0_API_KEY) {
+  if (process.env.JUDGE0_API_KEY && process.env.JUDGE0_API_HOST) {
     result['X-RapidAPI-Key'] = process.env.JUDGE0_API_KEY;
-    if (process.env.JUDGE0_API_HOST) result['X-RapidAPI-Host'] = process.env.JUDGE0_API_HOST;
+    result['X-RapidAPI-Host'] = process.env.JUDGE0_API_HOST;
   }
   return result;
 }

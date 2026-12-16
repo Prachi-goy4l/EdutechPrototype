@@ -23,74 +23,96 @@ import { StatCard } from '@/components/ui/StatCard';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { assessmentService } from '@/services/assessmentService';
-import { submissionService } from '@/services/submissionService';
-import { assignmentService } from '@/services/assignmentService';
-import { dashboardService, StudentDashboard } from '@/services/dashboardService';
+import { studentService } from '@/services/studentService';
+import type {
+  StudentActivityDay,
+  StudentAssignment,
+  StudentProfile,
+  StudentAssessment,
+  StudentSubmission,
+  StudentSummary,
+} from '@/services/studentService';
 import { useThemeStore } from '@/stores/useThemeStore';
-import { Assessment, Submission, Assignment } from '@/types';
 import { formatDate } from '@/lib/utils';
 
 export const StudentDashboardPage: React.FC = () => {
-  const [assessments, setAssessments] = useState<Assessment[]>([]);
-  const [submissions, setSubmissions] = useState<Submission[]>([]);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
-  const [dashboard, setDashboard] = useState<StudentDashboard | null>(null);
+  const [assessments, setAssessments] = useState<StudentAssessment[]>([]);
+  const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
+  const [submissions, setSubmissions] = useState<StudentSubmission[]>([]);
+  const [profile, setProfile] = useState<StudentProfile | null>(null);
+  const [summary, setSummary] = useState<StudentSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
 
   useEffect(() => {
+    let active = true;
     async function load() {
-      const [as, sb, ag] = await Promise.all([
-        assessmentService.getAssessments(),
-        submissionService.getSubmissions(),
-        assignmentService.getAssignments(),
-      ]);
-      const dashboardData = await dashboardService.getStudentDashboard().catch(() => null);
-      setAssessments(as);
-      setSubmissions(sb);
-      setAssignments(ag);
-      setDashboard(dashboardData);
+      try {
+        const [student, as, ag, studentSubmissions] = await Promise.all([
+          studentService.getProfile(),
+          studentService.getAssessments(),
+          studentService.getAssignments(),
+          studentService.getSubmissions(),
+        ]);
+        const stats = await studentService.getSummary(studentSubmissions);
+        if (!active) return;
+        setProfile(student);
+        setAssessments(as);
+        setAssignments(ag);
+        setSubmissions(studentSubmissions);
+        setSummary(stats);
+      } catch (loadError) {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load your dashboard.');
+      } finally {
+        if (active) setIsLoading(false);
+      }
     }
     load();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const progressData = [
-    { day: 'Mon', problems: 4, score: 90 },
-    { day: 'Tue', problems: 6, score: 95 },
-    { day: 'Wed', problems: 3, score: 85 },
-    { day: 'Thu', problems: 8, score: 100 },
-    { day: 'Fri', problems: 5, score: 92 },
-    { day: 'Sat', problems: 9, score: 96 },
-    { day: 'Sun', problems: 7, score: 94 },
-  ];
+  const progressData: StudentActivityDay[] = summary?.activity || [];
+  const weekProblems = progressData.reduce((total, day) => total + day.problems, 0);
+  const availableAssessment = assessments.find((item) => item.status === 'IN_PROGRESS' && item.questionIds[0]);
 
   return (
     <div className="space-y-8">
+      {error && (
+        <div role="alert" className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-300">
+          {error}
+        </div>
+      )}
+      {isLoading && <p className="text-sm text-[var(--text-secondary)]">Loading your student data...</p>}
       {/* Welcome Banner */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6 bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl shadow-[var(--card-shadow)]">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">Welcome Back</span>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-medium font-mono bg-[var(--bg-surface-secondary)] text-[var(--text-secondary)] border border-[var(--border-default)]">
-              Rank #4 in Cohort
+              {profile?.batchName || 'No batch enrollment'}
             </span>
           </div>
           <h2 className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] tracking-tight">
-            Alex Turner • DSA Accelerator
+            {profile ? `Welcome, ${profile.name}` : 'Student Dashboard'}
           </h2>
           <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
-            You have <span className="text-[var(--text-primary)] font-medium">1 Live Assessment</span> ready to take today.
+            {assessments.filter((item) => item.status === 'IN_PROGRESS').length} assessments are currently available.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
-          <Link to="/student/assessments/asm_01/question/q_01">
-            <Button variant="primary" size="lg" className="shadow-none">
-              <Play className="w-4 h-4 mr-2" />
-              Enter Live Test IDE
-            </Button>
-          </Link>
+          {availableAssessment && (
+            <Link to={`/student/assessments/${availableAssessment.id}/question/${availableAssessment.questionIds[0]}`}>
+              <Button variant="primary" size="lg" className="shadow-none">
+                <Play className="w-4 h-4 mr-2" />
+                Enter Live Test IDE
+              </Button>
+            </Link>
+          )}
         </div>
       </div>
 
@@ -98,35 +120,35 @@ export const StudentDashboardPage: React.FC = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Problems Solved"
-          value={dashboard ? String(dashboard.stats.problemsSolved) : '142'}
-          change="+12 this week"
-          changeType="positive"
+          value={String(summary?.problemsSolved ?? 0)}
+          change={`${weekProblems} this week`}
+          changeType={weekProblems ? 'positive' : 'neutral'}
           icon={<Code2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-          subtitle="Top 5% speed in batch"
+          subtitle="Accepted coding problems"
         />
         <StatCard
           title="Avg Assessment Score"
-          value="92.4%"
-          change="Grade: A"
-          changeType="positive"
+          value={summary?.averageScore === null || summary?.averageScore === undefined ? '—' : `${Math.round(summary.averageScore)}%`}
+          change={summary?.averageScore === null || summary?.averageScore === undefined ? 'No assessment submissions yet' : 'Based on latest question submissions'}
+          changeType={summary?.averageScore === null || summary?.averageScore === undefined ? 'neutral' : 'positive'}
           icon={<Award className="w-4 h-4 text-[var(--text-muted)]" />}
-          subtitle="DSA & Algorithm Midterms"
+          subtitle="Average recorded submission score"
         />
         <StatCard
           title="Daily Streak"
-          value="14 Days"
-          change="Personal Record"
-          changeType="positive"
+          value={`${summary?.currentStreak ?? 0} Days`}
+          change={summary?.currentStreak ? 'Current streak' : 'No active streak'}
+          changeType={summary?.currentStreak ? 'positive' : 'neutral'}
           icon={<Flame className="w-4 h-4 text-orange-500 fill-orange-500" />}
-          subtitle="Daily coding habit"
+          subtitle="Consecutive days with submissions"
         />
         <StatCard
           title="Acceptance Rate"
-          value="88.6%"
-          change="1st attempt"
-          changeType="positive"
+          value={`${summary?.acceptanceRate ?? 0}%`}
+          change={`${summary?.acceptedSubmissions ?? 0} accepted`}
+          changeType={(summary?.acceptanceRate ?? 0) > 0 ? 'positive' : 'neutral'}
           icon={<CheckCircle2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />}
-          subtitle="Judge0 test cases"
+          subtitle={`${summary?.submissions ?? 0} total submissions`}
         />
       </div>
 
@@ -135,12 +157,12 @@ export const StudentDashboardPage: React.FC = () => {
         <Card className="lg:col-span-2">
           <CardHeader>
             <div>
-              <CardTitle>Weekly Coding Velocity & Accuracy</CardTitle>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Problems solved and benchmark score</p>
+              <CardTitle>Weekly Coding Activity</CardTitle>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Accepted problems by submission date</p>
             </div>
             <Badge variant="success" size="sm">
               <TrendingUp className="w-3 h-3 mr-1" />
-              42 Solved this week
+              {weekProblems} Solved this week
             </Badge>
           </CardHeader>
           <div className="h-64 w-full">
@@ -154,7 +176,7 @@ export const StudentDashboardPage: React.FC = () => {
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#27272a' : '#e4e4e7'} opacity={0.6} />
                 <XAxis dataKey="day" stroke="#71717a" fontSize={11} />
-                <YAxis stroke="#71717a" fontSize={11} domain={[0, 10]} />
+                <YAxis stroke="#71717a" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{
                     backgroundColor: isDark ? '#18181b' : '#ffffff',
@@ -191,7 +213,7 @@ export const StudentDashboardPage: React.FC = () => {
           </CardHeader>
 
           <div className="space-y-3">
-            {assessments.map((as) => (
+            {assessments.slice(0, 3).map((as) => (
               <div
                 key={as.id}
                 className="p-3.5 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl space-y-2"
@@ -214,13 +236,16 @@ export const StudentDashboardPage: React.FC = () => {
                 <p className="text-[11px] text-[var(--text-secondary)]">
                   {as.durationMinutes} mins • {as.questionsCount} Coding Tasks • {as.totalPoints} PTS
                 </p>
-                <Link to={`/student/assessments/${as.id}/question/q_01`} className="block mt-1">
-                  <Button variant={as.status === 'IN_PROGRESS' ? 'primary' : 'outline'} size="sm" className="w-full">
-                    {as.status === 'IN_PROGRESS' ? 'Resume IDE' : 'View Test'}
-                  </Button>
-                </Link>
+                {as.questionIds[0] && as.status !== 'COMPLETED' && as.status !== 'EXPIRED' ? (
+                  <Link to={`/student/assessments/${as.id}/question/${as.questionIds[0]}`} className="block mt-1">
+                    <Button variant={as.status === 'IN_PROGRESS' ? 'primary' : 'outline'} size="sm" className="w-full">
+                      {as.status === 'IN_PROGRESS' ? 'Resume IDE' : 'View Test'}
+                    </Button>
+                  </Link>
+                ) : <p className="text-[11px] text-[var(--text-muted)]">No available questions.</p>}
               </div>
             ))}
+            {!isLoading && !assessments.length && <p className="text-xs text-[var(--text-muted)]">No assessments assigned to your batches.</p>}
           </div>
         </Card>
       </div>
@@ -231,15 +256,15 @@ export const StudentDashboardPage: React.FC = () => {
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Recent Code Executions</CardTitle>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Verified outputs on Judge0 sandbox</p>
+              <CardTitle>Recent Submitted Solutions</CardTitle>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Your latest submitted attempts</p>
             </div>
             <Link to="/student/submissions" className="text-xs text-[var(--text-primary)] hover:underline flex items-center font-medium">
               History <ArrowUpRight className="w-3.5 h-3.5 ml-1" />
             </Link>
           </CardHeader>
           <div className="space-y-2.5">
-            {submissions.map((sub) => (
+            {submissions.slice(0, 5).map((sub) => (
               <Link
                 key={sub.id}
                 to={`/student/submissions/${sub.id}`}
@@ -262,6 +287,9 @@ export const StudentDashboardPage: React.FC = () => {
                 </div>
               </Link>
             ))}
+            {!isLoading && !submissions.length && (
+              <p className="text-xs text-[var(--text-muted)]">No submissions yet.</p>
+            )}
           </div>
         </Card>
 
@@ -285,7 +313,7 @@ export const StudentDashboardPage: React.FC = () => {
                 <div>
                   <h4 className="font-semibold text-xs text-[var(--text-primary)]">{ag.title}</h4>
                   <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
-                    Due: {formatDate(ag.dueDate)} • {ag.totalPoints} Points
+                    Due: {formatDate(ag.dueDate)} • {ag.totalPoints} Points • {ag.studentSubmission ? ag.studentSubmission.status : 'Not submitted'}
                   </p>
                 </div>
                 <Link to={`/student/assignments`}>
@@ -295,6 +323,7 @@ export const StudentDashboardPage: React.FC = () => {
                 </Link>
               </div>
             ))}
+            {!isLoading && !assignments.length && <p className="text-xs text-[var(--text-muted)]">No assignments assigned to your batches.</p>}
           </div>
         </Card>
       </div>

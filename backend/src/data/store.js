@@ -143,7 +143,8 @@ function listQuestions(filters = {}) {
 }
 
 function getQuestion(id) {
-  return clone(questions.find((item) => item.id === id || item.slug === id));
+  const question = questions.find((item) => item.id === id || item.slug === id);
+  return question ? clone(question) : null;
 }
 
 function createQuestion(data) {

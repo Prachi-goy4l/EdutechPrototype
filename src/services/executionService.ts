@@ -133,6 +133,10 @@ export const executionService = {
       onStateChange?.('COMPLETED');
       return response;
     } catch (error) {
+      if (request.language !== 'javascript' && request.language !== 'typescript') {
+        onStateChange?.('COMPLETED');
+        throw error;
+      }
       console.warn('Judge0 backend unavailable; using browser fallback.', error);
     }
     await new Promise((r) => setTimeout(r, 250));

@@ -1,137 +1,127 @@
-import React from 'react';
-import { Award, TrendingUp, CheckCircle, Flame, Star, Zap, Code2 } from 'lucide-react';
-import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
-import { StatCard } from '@/components/ui/StatCard';
-import { Badge } from '@/components/ui/Badge';
-import { useThemeStore } from '@/stores/useThemeStore';
+import React, { useEffect, useState } from 'react';
+import { Award, Flame, Zap } from 'lucide-react';
 import {
-  AreaChart,
   Area,
+  AreaChart,
+  CartesianGrid,
+  PolarAngleAxis,
+  PolarGrid,
+  PolarRadiusAxis,
   Radar,
   RadarChart,
-  PolarGrid,
-  PolarAngleAxis,
-  PolarRadiusAxis,
   ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from 'recharts';
+import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
+import { StatCard } from '@/components/ui/StatCard';
+import { studentService, StudentPerformanceData } from '@/services/studentService';
+import { useThemeStore } from '@/stores/useThemeStore';
+import { formatDate } from '@/lib/utils';
 
 export const StudentPerformancePage: React.FC = () => {
   const { theme } = useThemeStore();
   const isDark = theme === 'dark';
+  const [performance, setPerformance] = useState<StudentPerformanceData | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const radarData = [
-    { subject: 'Arrays & Strings', A: 96, fullMark: 100 },
-    { subject: 'Binary Trees', A: 90, fullMark: 100 },
-    { subject: 'Dynamic Prog', A: 78, fullMark: 100 },
-    { subject: 'Graphs & BFS', A: 85, fullMark: 100 },
-    { subject: 'HashMaps', A: 98, fullMark: 100 },
-    { subject: 'System Design', A: 88, fullMark: 100 },
-  ];
+  useEffect(() => {
+    studentService.getPerformance().then(setPerformance).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load performance.');
+    });
+  }, []);
+
+  const recentSubmissions = performance?.submissions.slice(0, 7).reverse() || [];
 
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Skill Radar & Academic Analytics</h2>
+        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Performance & Learning Analytics</h2>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-          Comprehensive breakdown of your problem-solving accuracy, speed percentiles, and algorithm mastery.
+          Metrics are calculated from your recorded submissions.
         </p>
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          title="Overall Percentile"
-          value="95.4%"
-          change="Top Tier"
-          changeType="positive"
+          title="Average Score"
+          value={performance?.averageScore === null || performance?.averageScore === undefined ? '—' : `${performance.averageScore}%`}
+          change={`${performance?.submissions.length ?? 0} submissions`}
+          changeType={performance?.averageScore === null || performance?.averageScore === undefined ? 'neutral' : 'positive'}
           icon={<Award className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />}
-          subtitle="Compared to all batch learners"
+          subtitle="Score divided by points available"
         />
         <StatCard
-          title="Avg Time to Solve"
-          value="14.2 min"
-          change="-3.1 min"
-          changeType="positive"
+          title="Average Runtime"
+          value={performance?.averageRuntimeMs === null || performance?.averageRuntimeMs === undefined ? '—' : `${performance.averageRuntimeMs} ms`}
+          change="Recorded executions"
+          changeType="neutral"
           icon={<Zap className="w-5 h-5 text-amber-500" />}
-          subtitle="Medium difficulty baseline"
+          subtitle="Across submissions with runtime data"
         />
         <StatCard
-          title="Streak Record"
-          value="14 Days"
-          change="Active"
-          changeType="positive"
-          icon={<Flame className="w-5 h-5 text-orange-500 fill-orange-500" />}
-          subtitle="100% daily challenge attendance"
+          title="Current Streak"
+          value={`${performance?.currentStreak ?? 0} Days`}
+          change={performance?.currentStreak ? 'Active' : 'No active streak'}
+          changeType={performance?.currentStreak ? 'positive' : 'neutral'}
+          icon={<Flame className="w-5 h-5 text-orange-500" />}
+          subtitle="Consecutive days with submissions"
         />
         <StatCard
-          title="Badge Rank"
-          value="Grandmaster"
-          change="Tier 4"
-          changeType="positive"
-          icon={<Star className="w-5 h-5 text-purple-600 dark:text-purple-400" />}
-          subtitle="2,450 platform XP"
+          title="Topics Practiced"
+          value={String(performance?.topics.length ?? 0)}
+          change="From submitted questions"
+          changeType="neutral"
+          icon={<Award className="w-5 h-5 text-purple-600 dark:text-purple-400" />}
+          subtitle="Topic data provided by question records"
         />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Radar Chart */}
         <Card>
           <CardHeader>
             <div>
-              <CardTitle>Topic Competency Radar</CardTitle>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Scored out of 100 on test executions</p>
+              <CardTitle>Topic Performance</CardTitle>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Submission scores by question topic</p>
             </div>
           </CardHeader>
-          <div className="h-72 w-full flex items-center justify-center">
-            <ResponsiveContainer width="100%" height="100%">
-              <RadarChart cx="50%" cy="50%" outerRadius="75%" data={radarData}>
-                <PolarGrid stroke={isDark ? '#27272a' : '#e4e4e7'} />
-                <PolarAngleAxis dataKey="subject" stroke="#71717a" fontSize={11} />
-                <PolarRadiusAxis angle={30} domain={[0, 100]} stroke={isDark ? '#3f3f46' : '#d4d4d8'} />
-                <Radar name="Alex Turner" dataKey="A" stroke={isDark ? '#fafafa' : '#18181b'} fill={isDark ? '#fafafa' : '#18181b'} fillOpacity={0.25} />
-              </RadarChart>
-            </ResponsiveContainer>
+          <div className="h-72 w-full">
+            {performance?.topics.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart cx="50%" cy="50%" outerRadius="75%" data={performance.topics}>
+                  <PolarGrid stroke={isDark ? '#27272a' : '#e4e4e7'} />
+                  <PolarAngleAxis dataKey="topic" stroke="#71717a" fontSize={11} />
+                  <PolarRadiusAxis angle={30} domain={[0, 100]} stroke={isDark ? '#3f3f46' : '#d4d4d8'} />
+                  <Radar name="Average score" dataKey="score" stroke={isDark ? '#fafafa' : '#18181b'} fill={isDark ? '#fafafa' : '#18181b'} fillOpacity={0.25} />
+                  <Tooltip />
+                </RadarChart>
+              </ResponsiveContainer>
+            ) : <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">No topic performance to show yet.</div>}
           </div>
         </Card>
 
-        {/* Milestone Badges */}
-        <Card className="space-y-4">
+        <Card>
           <CardHeader>
             <div>
-              <CardTitle>Earned Developer Badges</CardTitle>
-              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Certificates of completion</p>
+              <CardTitle>Recent Submission Scores</CardTitle>
+              <p className="text-xs text-[var(--text-secondary)] mt-0.5">Points earned per submission</p>
             </div>
           </CardHeader>
-
-          <div className="space-y-3 text-xs">
-            <div className="p-3.5 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400">
-                <Code2 className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-bold text-[var(--text-primary)]">100 Algorithms Solved</h4>
-                <p className="text-[var(--text-secondary)]">Completed 100 coding tasks with 100% test pass rate.</p>
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400">
-                <Flame className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-bold text-[var(--text-primary)]">2-Week Coding Streak</h4>
-                <p className="text-[var(--text-secondary)]">Submitted at least one algorithmic solution 14 consecutive days.</p>
-              </div>
-            </div>
-
-            <div className="p-3.5 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl flex items-center gap-3">
-              <div className="p-2.5 rounded-xl bg-[var(--bg-surface-hover)] border border-[var(--border-default)] text-[var(--text-primary)]">
-                <Award className="w-5 h-5" />
-              </div>
-              <div>
-                <h4 className="font-bold text-[var(--text-primary)]">Fast Solver Award</h4>
-                <p className="text-[var(--text-secondary)]">Solved Binary Tree Path Maximum in under 8 minutes.</p>
-              </div>
-            </div>
+          <div className="h-72 w-full">
+            {recentSubmissions.length ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={recentSubmissions}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={isDark ? '#27272a' : '#e4e4e7'} opacity={0.6} />
+                  <XAxis dataKey="submittedAt" tickFormatter={(value: string) => formatDate(value)} stroke="#71717a" fontSize={10} />
+                  <YAxis stroke="#71717a" fontSize={11} allowDecimals={false} />
+                  <Tooltip labelFormatter={(value) => formatDate(String(value))} />
+                  <Area type="monotone" dataKey="score" name="Points" stroke={isDark ? '#fafafa' : '#18181b'} fill={isDark ? '#fafafa' : '#18181b'} fillOpacity={0.15} />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : <div className="h-full flex items-center justify-center text-sm text-[var(--text-muted)]">No submissions recorded yet.</div>}
           </div>
         </Card>
       </div>
@@ -140,90 +130,172 @@ export const StudentPerformancePage: React.FC = () => {
 };
 
 export const StudentNotificationsPage: React.FC = () => {
+  const [notifications, setNotifications] = useState<Awaited<ReturnType<typeof studentService.getNotifications>>>([]);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    studentService.getNotifications().then(setNotifications).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements.');
+    });
+  }, []);
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Notifications & Announcements</h2>
         <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-          Class updates, grading reports, and faculty feedback.
+          Published announcements for your enrolled batches.
         </p>
       </div>
-
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       <div className="space-y-3">
-        <Card className="p-4 flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-2">
-              <Badge variant="primary" size="sm">Assessment</Badge>
-              <h4 className="text-sm font-semibold text-[var(--text-primary)]">DSA Mid-Term Examination is Live</h4>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] mt-1">
-              You may start your timed 90-minute examination in the Monaco IDE workspace.
-            </p>
-          </div>
-          <span className="text-[11px] text-[var(--text-muted)] font-mono">1h ago</span>
-        </Card>
+        {notifications.map((notification) => (
+          <Card key={notification.id} className="p-4">
+            <h4 className="text-sm font-semibold text-[var(--text-primary)]">{notification.title}</h4>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">{notification.message}</p>
+            <time className="block text-[11px] text-[var(--text-muted)] font-mono mt-3">
+              {formatDate(notification.createdAt)}
+            </time>
+          </Card>
+        ))}
+        {!error && notifications.length === 0 && (
+          <p className="text-sm text-[var(--text-muted)]">There are no published announcements for your batches.</p>
+        )}
       </div>
     </div>
   );
 };
 
 export const StudentProfilePage: React.FC = () => {
+  const [profile, setProfile] = useState<Awaited<ReturnType<typeof studentService.getProfile>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    studentService.getProfile().then(setProfile).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load your profile.');
+    });
+  }, []);
+
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Learner Profile</h2>
       </div>
-
-      <Card className="p-6 space-y-5">
-        <div className="flex items-center gap-4 pb-4 border-b border-[var(--border-default)]">
-          <img
-            src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150"
-            alt="Alex Turner"
-            className="w-16 h-16 rounded-full object-cover border-2 border-emerald-500"
-          />
-          <div>
-            <h3 className="text-lg font-bold text-[var(--text-primary)]">Alex Turner</h3>
-            <p className="text-xs text-[var(--text-secondary)]">alex.turner@student.codepulse.io • Student ID: CP-9942</p>
-            <Badge variant="success" size="sm" className="mt-1.5">Full Stack & DSA Cohort 2025-A</Badge>
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {profile && (
+        <Card className="p-6 space-y-5">
+          <div className="flex items-center gap-4 pb-4 border-b border-[var(--border-default)]">
+            {profile.avatar ? (
+              <img src={profile.avatar} alt="" className="w-16 h-16 rounded-full object-cover border-2 border-emerald-500" />
+            ) : (
+              <div aria-hidden="true" className="w-16 h-16 rounded-full border-2 border-emerald-500 flex items-center justify-center text-lg font-bold">
+                {profile.name.slice(0, 1).toUpperCase()}
+              </div>
+            )}
+            <div>
+              <h3 className="text-lg font-bold text-[var(--text-primary)]">{profile.name}</h3>
+              <p className="text-xs text-[var(--text-secondary)]">{profile.email}</p>
+              <p className="text-xs text-[var(--text-secondary)] mt-1">{profile.collegeName || profile.universityName || 'Academic affiliation not set'}</p>
+            </div>
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-4 text-xs">
-          <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
-            <span className="text-[var(--text-muted)] block mb-1">Preferred Language:</span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono">TypeScript / Node.js</span>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
+              <span className="text-[var(--text-muted)] block mb-1">Department</span>
+              <span className="font-semibold text-[var(--text-primary)]">{profile.departmentName || 'Not set'}</span>
+            </div>
+            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
+              <span className="text-[var(--text-muted)] block mb-1">Enrolled batches</span>
+              <span className="font-semibold text-[var(--text-primary)]">{profile.batchName || 'No batch enrollment'}</span>
+            </div>
+            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
+              <span className="text-[var(--text-muted)] block mb-1">Joined</span>
+              <span className="font-semibold text-[var(--text-primary)]">{formatDate(profile.joinedDate)}</span>
+            </div>
+            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
+              <span className="text-[var(--text-muted)] block mb-1">Status</span>
+              <span className="font-semibold text-[var(--text-primary)]">{profile.status}</span>
+            </div>
           </div>
-          <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
-            <span className="text-[var(--text-muted)] block mb-1">Current Academic Score:</span>
-            <span className="font-semibold text-[var(--text-primary)] font-mono">92.4% (Grade A)</span>
-          </div>
-        </div>
-      </Card>
+          {profile.bio && <p className="text-sm text-[var(--text-secondary)]">{profile.bio}</p>}
+        </Card>
+      )}
     </div>
   );
 };
 
 export const StudentSettingsPage: React.FC = () => {
+  const [preferences, setPreferences] = useState<Awaited<ReturnType<typeof studentService.getPreferences>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    studentService.getPreferences().then(setPreferences).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load preferences.');
+    });
+  }, []);
+
+  const updatePreference = (key: keyof NonNullable<typeof preferences>, value: string | boolean) => {
+    setPreferences((current) => current ? { ...current, [key]: value } : current);
+    setSaved(false);
+  };
+
+  const save = async () => {
+    if (!preferences) return;
+    setIsSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await studentService.updatePreferences(preferences);
+      setSaved(true);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save preferences.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   return (
-    <div className="space-y-6 max-w-xl">
+    <div className="space-y-6">
       <div>
         <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">IDE & Account Preferences</h2>
       </div>
-
-      <Card className="p-6 space-y-4 text-xs text-[var(--text-secondary)]">
-        <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
-          <input type="checkbox" defaultChecked className="rounded accent-current" />
-          Enable automatic code completion in Monaco Editor
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
-          <input type="checkbox" defaultChecked className="rounded accent-current" />
-          Highlight matching brackets and indent guides
-        </label>
-        <label className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
-          <input type="checkbox" defaultChecked className="rounded accent-current" />
-          Play sound chime on successful test acceptance
-        </label>
-      </Card>
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {preferences && (
+        <Card className="p-6 space-y-5 text-sm text-[var(--text-secondary)]">
+          <label className="block space-y-2 text-[var(--text-primary)]">
+            <span>Preferred coding language</span>
+            <select
+              value={preferences.preferredLanguage}
+              onChange={(event) => updatePreference('preferredLanguage', event.target.value)}
+              className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] px-3 py-2"
+            >
+              {['typescript', 'javascript', 'python', 'java', 'cpp'].map((language) => (
+                <option key={language} value={language}>{language}</option>
+              ))}
+            </select>
+          </label>
+          {([
+            ['autocompleteEnabled', 'Enable automatic code completion'],
+            ['bracketGuidesEnabled', 'Highlight matching brackets and indent guides'],
+            ['successSoundEnabled', 'Play sound on successful test acceptance'],
+          ] as const).map(([key, label]) => (
+            <label key={key} className="flex items-center gap-2 cursor-pointer text-[var(--text-primary)]">
+              <input
+                type="checkbox"
+                checked={preferences[key]}
+                onChange={(event) => updatePreference(key, event.target.checked)}
+                className="rounded accent-current"
+              />
+              {label}
+            </label>
+          ))}
+          <button type="button" onClick={save} disabled={isSaving} className="rounded-lg bg-[var(--text-primary)] px-4 py-2 text-[var(--bg-canvas)] disabled:opacity-50">
+            {isSaving ? 'Saving...' : 'Save preferences'}
+          </button>
+          {saved && <p role="status" className="text-emerald-600 dark:text-emerald-400">Preferences saved.</p>}
+        </Card>
+      )}
     </div>
   );
 };

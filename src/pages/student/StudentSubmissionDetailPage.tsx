@@ -4,7 +4,7 @@ import { ArrowLeft, CheckCircle2, Clock, Cpu, ChevronLeft, ChevronRight, RotateC
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
-import { submissionService } from '@/services/submissionService';
+import { studentService, StudentAssignment } from '@/services/studentService';
 import { Submission } from '@/types';
 import { formatDate } from '@/lib/utils';
 
@@ -13,14 +13,16 @@ export const StudentSubmissionDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const [submission, setSubmission] = useState<Submission | null>(null);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let isActive = true;
-    submissionService.getSubmissions().then((list) => {
+    studentService.getSubmissions().then((list) => {
       if (!isActive) return;
       setSubmissions(list);
-      const found = list.find((s) => s.id === id) || list[0];
-      setSubmission(found || null);
+      setSubmission(list.find((s) => s.id === id) || null);
+    }).catch((loadError: unknown) => {
+      if (isActive) setError(loadError instanceof Error ? loadError.message : 'Unable to load this submission.');
     });
     return () => {
       isActive = false;
@@ -43,10 +45,11 @@ export const StudentSubmissionDetailPage: React.FC = () => {
     if (target) navigate(`/student/submissions/${target.id}`);
   };
 
-  if (!submission) return <div className="p-8 text-center text-[var(--text-muted)]">Loading submission...</div>;
+  if (error) return <div role="alert" className="p-8 text-center text-red-600 dark:text-red-400">{error}</div>;
+  if (!submission) return <div className="p-8 text-center text-[var(--text-muted)]">Submission not found.</div>;
 
   return (
-    <div className="space-y-6">
+    <div className="w-full min-w-0 space-y-6">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="outline" size="sm" onClick={() => navigate('/student/submissions')}>
@@ -87,12 +90,14 @@ export const StudentSubmissionDetailPage: React.FC = () => {
               <ChevronRight className="w-4 h-4" />
             </Button>
           </div>
-          <Link to={`/student/assessments/asm_01/question/${submission.questionId}`}>
+          {submission.assessmentId && (
+          <Link to={`/student/assessments/${submission.assessmentId}/question/${submission.questionId}`}>
             <Button variant="primary" size="sm">
               <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
               Retry in IDE
             </Button>
           </Link>
+          )}
         </div>
       </div>
 
@@ -159,13 +164,37 @@ export const StudentSubmissionDetailPage: React.FC = () => {
 };
 
 export const StudentAssignmentsPage: React.FC = () => {
-  const [assignments, setAssignments] = useState<any[]>([]);
+  const [assignments, setAssignments] = useState<StudentAssignment[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [content, setContent] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const selectedAssignment = assignments.find((assignment) => assignment.id === selectedId);
 
   useEffect(() => {
-    import('@/services/assignmentService').then((m) => {
-      m.assignmentService.getAssignments().then(setAssignments);
+    studentService.getAssignments().then(setAssignments).catch((loadError: unknown) => {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load assignments.');
     });
   }, []);
+
+  const submitAssignment = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedAssignment || !content.trim()) return;
+    setIsSaving(true);
+    setError(null);
+    try {
+      const submission = await studentService.submitAssignment(selectedAssignment.id, content.trim());
+      setAssignments((current) => current.map((assignment) =>
+        assignment.id === selectedAssignment.id ? { ...assignment, studentSubmission: submission } : assignment
+      ));
+      setContent('');
+      setSelectedId(null);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : 'Unable to submit assignment.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -176,6 +205,7 @@ export const StudentAssignmentsPage: React.FC = () => {
         </p>
       </div>
 
+      {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {assignments.map((ag) => (
           <Card key={ag.id} className="p-5 flex flex-col justify-between space-y-4" hoverable>
@@ -195,18 +225,68 @@ export const StudentAssignmentsPage: React.FC = () => {
               </div>
               <div className="flex justify-between text-[var(--text-secondary)]">
                 <span className="text-[var(--text-muted)]">Status:</span>
-                <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Completed (100/100)</span>
+                <span className="text-[var(--text-primary)] font-semibold">
+                  {ag.studentSubmission
+                    ? `${ag.studentSubmission.status}${ag.studentSubmission.grade === undefined ? '' : ` (${ag.studentSubmission.grade}/${ag.studentSubmission.maxGrade})`}`
+                    : 'Not submitted'}
+                </span>
               </div>
             </div>
 
             <div className="pt-2">
-              <Button variant="outline" size="sm" className="w-full" onClick={() => alert('Viewing assignment rubric.')}>
-                View Assignment & Code
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                disabled={!ag.studentSubmission && ag.status !== 'ACTIVE'}
+                onClick={() => {
+                  setSelectedId(selectedId === ag.id ? null : ag.id);
+                  setContent(ag.studentSubmission?.content || '');
+                  setError(null);
+                }}
+              >
+                {ag.studentSubmission
+                  ? selectedId === ag.id ? 'Close Submission' : 'View Submission'
+                  : ag.status === 'ACTIVE' ? selectedId === ag.id ? 'Close Submission' : 'Submit Assignment' : 'Closed'}
               </Button>
             </div>
           </Card>
         ))}
+        {!assignments.length && !error && <p className="text-sm text-[var(--text-secondary)]">No assignments are assigned to your batches.</p>}
       </div>
+      {selectedAssignment && (
+        <Card className="p-5 space-y-4">
+          <div>
+            <h3 className="font-semibold text-[var(--text-primary)]">{selectedAssignment.title}</h3>
+            <p className="text-xs text-[var(--text-secondary)] mt-1">{selectedAssignment.description}</p>
+          </div>
+          {selectedAssignment.studentSubmission ? (
+            <div className="space-y-2">
+              <p className="text-xs text-[var(--text-muted)]">
+                Submitted {formatDate(selectedAssignment.studentSubmission.submittedAt)}
+                {selectedAssignment.studentSubmission.feedback && ` • ${selectedAssignment.studentSubmission.feedback}`}
+              </p>
+              <pre className="max-h-80 overflow-auto rounded-lg bg-[var(--bg-surface-secondary)] p-3 text-xs whitespace-pre-wrap">{selectedAssignment.studentSubmission.content}</pre>
+            </div>
+          ) : (
+            <form onSubmit={submitAssignment} className="space-y-3">
+              <label className="block text-xs font-medium text-[var(--text-secondary)]">
+                Your solution or submission notes
+                <textarea
+                  value={content}
+                  onChange={(event) => setContent(event.target.value)}
+                  rows={8}
+                  required
+                  className="mt-2 w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3 font-mono text-xs text-[var(--text-primary)]"
+                />
+              </label>
+              <Button type="submit" variant="primary" size="sm" isLoading={isSaving} disabled={!content.trim()}>
+                Submit work
+              </Button>
+            </form>
+          )}
+        </Card>
+      )}
     </div>
   );
 };

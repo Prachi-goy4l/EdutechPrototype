@@ -6,7 +6,6 @@ import {
   School,
   Network,
   GraduationCap,
-  Code2,
   ArrowRight,
   Lock,
   Mail,
@@ -15,18 +14,20 @@ import {
 } from 'lucide-react';
 import { useAuthStore, MOCK_USERS, ALL_DEMO_ACCOUNTS } from '@/stores/useAuthStore';
 import { useThemeStore } from '@/stores/useThemeStore';
-import { UserRole } from '@/types';
+import { User, UserRole } from '@/types';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { supabase } from '@/lib/supabase';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login } = useAuthStore();
+  const { login, setAuthenticatedUser } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
-  const [email, setEmail] = useState('alex.turner@student.eng.codepulse.edu');
-  const [password, setPassword] = useState('••••••••••••');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [selectedRole, setSelectedRole] = useState<UserRole>('STUDENT');
   const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const routeForUser = (role: UserRole) => {
     if (role === 'UNIVERSITY_ADMIN') return '/university/dashboard';
@@ -40,9 +41,54 @@ export const LoginPage: React.FC = () => {
   const handleLogin = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setIsLoading(true);
+    setError(null);
     try {
-      const user = await login(selectedRole, email);
-      navigate(routeForUser(user.role));
+      if (selectedRole === 'STUDENT') {
+        if (!supabase) throw new Error('Supabase is not configured. Set the required VITE_SUPABASE environment variables.');
+        const { data, error: signInError } = await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+        if (signInError) throw signInError;
+        if (!data.user || !data.session) throw new Error('Supabase did not return an authenticated session.');
+
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('auth_user_id', data.user.id)
+          .single();
+        if (profileError) throw profileError;
+        if (!profile || profile.role !== 'STUDENT') {
+          await supabase.auth.signOut();
+          throw new Error('This account does not have a student profile.');
+        }
+
+        const user: User = {
+          id: profile.id,
+          name: profile.name,
+          email: profile.email,
+          role: profile.role,
+          avatar: profile.avatar || '',
+          universityId: profile.university_id || undefined,
+          universityName: profile.university_name || undefined,
+          collegeId: profile.college_id || undefined,
+          collegeName: profile.college_name || undefined,
+          collegeCode: profile.college_code || undefined,
+          departmentId: profile.department_id || undefined,
+          departmentName: profile.department_name || undefined,
+          status: profile.status,
+          joinedDate: profile.joined_date,
+          phone: profile.phone || undefined,
+          bio: profile.bio || undefined,
+        };
+        setAuthenticatedUser(user, data.session.access_token);
+        navigate(routeForUser(user.role));
+      } else {
+        const user = await login(selectedRole, email);
+        navigate(routeForUser(user.role));
+      }
+    } catch (loginError) {
+      setError(loginError instanceof Error ? loginError.message : 'Unable to sign in.');
     } finally {
       setIsLoading(false);
     }
@@ -92,7 +138,7 @@ export const LoginPage: React.FC = () => {
         <div className="bg-[var(--bg-surface)] border border-[var(--border-default)] rounded-2xl p-6 shadow-[var(--card-shadow)]">
           <div className="mb-5">
             <p className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-2.5">
-              Select Demo Role to Instant Login:
+              Demo access for staff roles:
             </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               <button
@@ -147,22 +193,11 @@ export const LoginPage: React.FC = () => {
                 <span>Instructor</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => handleQuickDemoLogin('STUDENT')}
-                className={`col-span-2 sm:col-span-2 flex flex-col items-center gap-1 p-2.5 rounded-xl border text-xs font-semibold transition cursor-pointer ${
-                  selectedRole === 'STUDENT'
-                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-300 ring-1 ring-emerald-500/30'
-                    : 'bg-[var(--bg-surface-secondary)] border-[var(--border-default)] text-[var(--text-secondary)] hover:border-[var(--border-hover)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Code2 className="w-4 h-4 text-emerald-500" />
-                <span>Student Portal</span>
-              </button>
             </div>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4 pt-2 border-t border-[var(--border-default)]">
+            {error && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
             <Input
               label="Email address"
               type="email"
