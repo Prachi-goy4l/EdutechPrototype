@@ -226,7 +226,7 @@ export const StudentLayout: React.FC = () => {
           onMenuToggle={() => setSidebarOpen(!sidebarOpen)}
           isSidebarOpen={sidebarOpen}
         />
-        <main className="flex-1 p-3 sm:p-6 md:p-8 w-full">
+        <main className="flex-1 min-w-0 w-full p-3 sm:p-6 md:p-8">
           <Outlet />
         </main>
       </div>

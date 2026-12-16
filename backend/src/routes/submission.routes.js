@@ -83,10 +83,16 @@ router.post('/run', async (request, response, next) => {
   try {
     const body = request.body || {};
     const question = store.getQuestion(body.questionId || body.problemSlug);
-    if (!question) return response.status(404).json({ message: 'Problem not found' });
+    const suppliedTestCases = Array.isArray(body.testCases) && body.testCases.length > 0
+      ? body.testCases
+      : null;
+    if (!question && !suppliedTestCases) {
+      return response.status(404).json({ message: 'Problem not found and no test cases were supplied' });
+    }
     const language = body.language || 'javascript';
-    const testCases = body.testCases || question.testCases.filter((testCase) => !testCase.isHidden);
+    const testCases = suppliedTestCases || question.testCases.filter((testCase) => !testCase.isHidden);
     if (!body.sourceCode) return response.status(400).json({ message: 'sourceCode is required' });
+    if (testCases.length === 0) return response.status(400).json({ message: 'At least one test case is required' });
 
     const results = [];
     let totalRuntime = 0;

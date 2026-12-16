@@ -180,7 +180,7 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
 
   if (loadingInit) {
     return (
-      <div className="space-y-4 max-w-4xl mx-auto">
+      <div className="space-y-4">
         <Skeleton className="h-12 rounded-xl" />
         <Skeleton className="h-80 rounded-2xl" />
       </div>
@@ -188,7 +188,7 @@ export const InstructorAssessmentBuilderPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
+    <div className="space-y-6">
       <div className="flex items-center justify-between">
         <Button variant="outline" size="sm" onClick={() => navigate('/instructor/assessments')}>
           <ArrowLeft className="w-4 h-4 mr-1.5" />
