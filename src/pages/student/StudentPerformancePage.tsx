@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Award, Flame, Zap } from 'lucide-react';
+import { Award, CalendarDays, Flame, Sparkles, Zap } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -45,7 +45,7 @@ export const StudentPerformancePage: React.FC = () => {
 
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4">
         <StatCard
           title="Average Score"
           value={performance?.averageScore === null || performance?.averageScore === undefined ? '—' : `${performance.averageScore}%`}
@@ -68,7 +68,23 @@ export const StudentPerformancePage: React.FC = () => {
           change={performance?.currentStreak ? 'Active' : 'No active streak'}
           changeType={performance?.currentStreak ? 'positive' : 'neutral'}
           icon={<Flame className="w-5 h-5 text-orange-500" />}
-          subtitle="Consecutive days with submissions"
+          subtitle="Consecutive days with a run or submission"
+        />
+        <StatCard
+          title="Active Coding Days"
+          value={String(performance?.activeDays ?? 0)}
+          change="All-time"
+          changeType={performance?.activeDays ? 'positive' : 'neutral'}
+          icon={<CalendarDays className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
+          subtitle="Days with saved runs or submissions"
+        />
+        <StatCard
+          title="Experience Points"
+          value={`${(performance?.xp ?? 0).toLocaleString()} XP`}
+          change="Earned"
+          changeType={performance?.xp ? 'positive' : 'neutral'}
+          icon={<Sparkles className="w-5 h-5 text-amber-500" />}
+          subtitle="Best accepted score per question"
         />
         <StatCard
           title="Topics Practiced"
