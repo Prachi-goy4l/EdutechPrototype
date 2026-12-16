@@ -12,14 +12,33 @@ import {
   X,
   Flame,
   Library,
+  Sparkles,
   Trophy,
 } from 'lucide-react';
 import { TopNavbar } from '@/components/common/RoleSwitcher';
 import { cn } from '@/lib/utils';
+import { studentService } from '@/services/studentService';
+import type { StudentActivitySummary } from '@/services/studentService';
 
 export const StudentLayout: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [activitySummary, setActivitySummary] = useState<StudentActivitySummary | null>(null);
+  const [activitySummaryError, setActivitySummaryError] = useState<string | null>(null);
   const location = useLocation();
+
+  React.useEffect(() => {
+    let active = true;
+    studentService.getActivitySummary().then((summary) => {
+      if (active) setActivitySummary(summary);
+    }).catch((error: unknown) => {
+      if (active) {
+        setActivitySummaryError(error instanceof Error ? error.message : 'Unable to load activity metrics.');
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Close sidebar when route changes
   React.useEffect(() => {
@@ -116,7 +135,7 @@ export const StudentLayout: React.FC = () => {
           </button>
         </div>
 
-        {/* Streak Highlight Card */}
+        {/* Student Activity Summary */}
         <div className="p-3.5 mx-3 my-3 bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-xl flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
@@ -124,11 +143,26 @@ export const StudentLayout: React.FC = () => {
             </div>
             <div>
               <p className="text-[10px] uppercase font-bold text-[var(--text-muted)] tracking-wider">Coding Streak</p>
-              <p className="text-xs font-mono font-bold text-[var(--text-primary)]">14 Days Active</p>
+              <p className="text-xs font-mono font-bold text-[var(--text-primary)]">
+                {activitySummary ? `${activitySummary.currentStreak} day${activitySummary.currentStreak === 1 ? '' : 's'}` : '— days'}
+              </p>
+              <p className="text-[10px] text-[var(--text-secondary)]">
+                {activitySummary
+                  ? `${activitySummary.activeDays} active coding days`
+                  : activitySummaryError ? 'Activity metrics unavailable' : 'Loading activity...'}
+              </p>
             </div>
           </div>
-          <span className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono border border-emerald-500/20 font-bold">+240 XP</span>
+          <span className="flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-mono border border-emerald-500/20 font-bold" title={activitySummaryError || undefined}>
+            <Sparkles className="w-3 h-3" />
+            {activitySummary ? `${activitySummary.xp.toLocaleString()} XP` : '— XP'}
+          </span>
         </div>
+        {activitySummaryError && (
+          <p role="alert" className="mx-4 -mt-2 text-[10px] text-red-600 dark:text-red-400">
+            Activity metrics unavailable: {activitySummaryError}
+          </p>
+        )}
 
         {/* Links */}
         <nav className="flex-1 px-3 py-2 space-y-1 overflow-y-auto">

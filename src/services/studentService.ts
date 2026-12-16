@@ -96,7 +96,15 @@ export interface StudentSummary {
   acceptanceRate: number;
   averageScore: number | null;
   currentStreak: number;
+  activeDays: number;
+  xp: number;
   activity: StudentActivityDay[];
+}
+
+export interface StudentActivitySummary {
+  currentStreak: number;
+  activeDays: number;
+  xp: number;
 }
 
 export interface StudentTopicPerformance {
@@ -111,6 +119,8 @@ export interface StudentPerformanceData {
   submissions: StudentSubmission[];
   averageRuntimeMs: number | null;
   currentStreak: number;
+  activeDays: number;
+  xp: number;
   averageScore: number | null;
 }
 
@@ -316,25 +326,6 @@ function toStudentAssignment(
     createdAt: row.created_at,
     studentSubmission,
   };
-}
-
-function calculateStreak(submissions: Submission[]): number {
-  const activeDays = new Set(
-    submissions.map((submission) => new Date(submission.submittedAt).toISOString().slice(0, 10))
-  );
-  const today = new Date();
-  const todayKey = today.toISOString().slice(0, 10);
-  const yesterday = new Date(today);
-  yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-  let cursor = activeDays.has(todayKey) ? today : yesterday;
-  let streak = 0;
-
-  while (activeDays.has(cursor.toISOString().slice(0, 10))) {
-    streak += 1;
-    cursor = new Date(cursor);
-    cursor.setUTCDate(cursor.getUTCDate() - 1);
-  }
-  return streak;
 }
 
 class StudentService {
@@ -717,8 +708,22 @@ class StudentService {
     throwOnError(error);
   }
 
+  async getActivitySummary(): Promise<StudentActivitySummary> {
+    const client = requireSupabase();
+    const { data, error } = await client.rpc('get_student_activity_summary');
+    throwOnError(error);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row) throw new Error('Student activity summary was not returned by Supabase.');
+    return {
+      currentStreak: Number(row.current_streak),
+      activeDays: Number(row.active_days),
+      xp: Number(row.xp),
+    };
+  }
+
   async getSummary(submissionRows?: StudentSubmission[]): Promise<StudentSummary> {
     const submissions = submissionRows || await this.getSubmissions();
+    const activitySummary = await this.getActivitySummary();
     const accepted = submissions.filter((submission) => submission.status === 'ACCEPTED');
     const solved = new Set(accepted.map((submission) => submission.questionId));
     const now = new Date();
@@ -767,13 +772,18 @@ class StudentService {
             0
           ) / assessmentScores.length
         : null,
-      currentStreak: calculateStreak(submissions),
+      currentStreak: activitySummary.currentStreak,
+      activeDays: activitySummary.activeDays,
+      xp: activitySummary.xp,
       activity,
     };
   }
 
   async getPerformance(): Promise<StudentPerformanceData> {
-    const submissions = await this.getSubmissions();
+    const [submissions, activitySummary] = await Promise.all([
+      this.getSubmissions(),
+      this.getActivitySummary(),
+    ]);
     const groups = new Map<string, StudentSubmission[]>();
     for (const submission of submissions) {
       const topic = submission.topic || 'Uncategorized';
@@ -802,7 +812,9 @@ class StudentService {
       averageRuntimeMs: timed.length
         ? Math.round(timed.reduce((sum, item) => sum + (item.executionTimeMs || 0), 0) / timed.length)
         : null,
-      currentStreak: calculateStreak(submissions),
+      currentStreak: activitySummary.currentStreak,
+      activeDays: activitySummary.activeDays,
+      xp: activitySummary.xp,
       averageScore: scored.length
         ? Math.round(
             scored.reduce((sum, item) => sum + (item.score / (item.maxScore || 1)) * 100, 0) /

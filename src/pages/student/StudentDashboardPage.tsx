@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  CalendarDays,
   Code2,
   CheckCircle2,
   Flame,
@@ -9,6 +10,7 @@ import {
   Play,
   ChevronRight,
   TrendingUp,
+  Sparkles,
 } from 'lucide-react';
 import {
   AreaChart,
@@ -117,8 +119,9 @@ export const StudentDashboardPage: React.FC = () => {
       </div>
 
       {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4 items-stretch">
         <StatCard
+          compact
           title="Problems Solved"
           value={String(summary?.problemsSolved ?? 0)}
           change={`${weekProblems} this week`}
@@ -127,6 +130,7 @@ export const StudentDashboardPage: React.FC = () => {
           subtitle="Accepted coding problems"
         />
         <StatCard
+          compact
           title="Avg Assessment Score"
           value={summary?.averageScore === null || summary?.averageScore === undefined ? '—' : `${Math.round(summary.averageScore)}%`}
           change={summary?.averageScore === null || summary?.averageScore === undefined ? 'No assessment submissions yet' : 'Based on latest question submissions'}
@@ -135,14 +139,34 @@ export const StudentDashboardPage: React.FC = () => {
           subtitle="Average recorded submission score"
         />
         <StatCard
+          compact
           title="Daily Streak"
           value={`${summary?.currentStreak ?? 0} Days`}
           change={summary?.currentStreak ? 'Current streak' : 'No active streak'}
           changeType={summary?.currentStreak ? 'positive' : 'neutral'}
           icon={<Flame className="w-4 h-4 text-orange-500 fill-orange-500" />}
-          subtitle="Consecutive days with submissions"
+          subtitle="Consecutive days with a run or submission"
         />
         <StatCard
+          compact
+          title="Active Coding Days"
+          value={String(summary?.activeDays ?? 0)}
+          change="All-time"
+          changeType={summary?.activeDays ? 'positive' : 'neutral'}
+          icon={<CalendarDays className="w-4 h-4 text-blue-600 dark:text-blue-400" />}
+          subtitle="Days with saved runs or submissions"
+        />
+        <StatCard
+          compact
+          title="Experience Points"
+          value={`${(summary?.xp ?? 0).toLocaleString()} XP`}
+          change="Earned"
+          changeType={summary?.xp ? 'positive' : 'neutral'}
+          icon={<Sparkles className="w-4 h-4 text-amber-500" />}
+          subtitle="Best accepted score per question"
+        />
+        <StatCard
+          compact
           title="Acceptance Rate"
           value={`${summary?.acceptanceRate ?? 0}%`}
           change={`${summary?.acceptedSubmissions ?? 0} accepted`}
