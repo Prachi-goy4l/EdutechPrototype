@@ -79,6 +79,7 @@ export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> 
 export interface StudentWork extends Omit<AssignmentSubmission, 'studentName' | 'studentEmail'> {}
 
 export interface StudentAssignment extends Omit<Assignment, 'submissionsCount' | 'totalStudents'> {
+  allowedLanguages: string[];
   studentSubmission?: StudentWork;
 }
 
@@ -193,6 +194,8 @@ const defaultNotificationPreferences: StudentNotificationPreferences = {
   emailResultsEnabled: true,
   emailAnnouncementsEnabled: true,
 };
+
+const supportedAssignmentLanguages = ['javascript', 'typescript', 'python', 'cpp', 'java'];
 
 function requireSupabase() {
   if (!supabase) {
@@ -372,6 +375,7 @@ function toStudentAssignment(
         maxGrade: submission.max_grade,
         feedback: submission.feedback || undefined,
         content: submission.content,
+        language: submission.language || undefined,
         fileName: submission.file_name || undefined,
       }
     : undefined;
@@ -385,6 +389,9 @@ function toStudentAssignment(
     dueDate: row.due_date,
     totalPoints: row.total_points,
     status: row.status,
+    allowedLanguages: Array.isArray(row.allowed_languages)
+      ? row.allowed_languages.filter((language: string) => supportedAssignmentLanguages.includes(language))
+      : supportedAssignmentLanguages,
     tags: row.tags || [],
     attachments: row.attachments || [],
     createdAt: row.created_at,
@@ -735,13 +742,17 @@ class StudentService {
     });
   }
 
-  async submitAssignment(assignmentId: string, content: string): Promise<AssignmentSubmission> {
+  async submitAssignment(assignmentId: string, content: string, language: string): Promise<AssignmentSubmission> {
     const client = requireSupabase();
     const profile = await this.getProfile();
     const assignment = (await this.getAssignments()).find((item) => item.id === assignmentId);
     if (!assignment) throw new Error('Assignment not found or not assigned to your batch.');
     if (assignment.status !== 'ACTIVE') throw new Error('This assignment is not accepting submissions.');
     if (assignment.studentSubmission) throw new Error('You have already submitted this assignment.');
+    if (!assignment.allowedLanguages.includes(language)) {
+      throw new Error('The selected programming language is not allowed for this assignment.');
+    }
+    if (!content.trim()) throw new Error('Add your code solution before submitting.');
     const status = new Date(assignment.dueDate) < new Date() ? 'LATE' : 'SUBMITTED';
     const { data, error } = await client
       .from('assignment_submissions')
@@ -750,7 +761,8 @@ class StudentService {
         student_id: profile.id,
         status,
         max_grade: assignment.totalPoints,
-        content,
+        content: content.trim(),
+        language,
       })
       .select('*')
       .single();
@@ -767,6 +779,7 @@ class StudentService {
       maxGrade: data.max_grade,
       feedback: data.feedback || undefined,
       content: data.content,
+      language: data.language || undefined,
       fileName: data.file_name || undefined,
     };
   }
