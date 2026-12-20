@@ -22,8 +22,8 @@ import { Question } from '@/types';
 import { StudentAssessment } from '@/services/studentService';
 import { getAssessmentDeadline, getAssessmentTimerStorageKey } from '@/lib/studentAssessmentProgress';
 
-type SupportedLanguage = 'javascript' | 'python' | 'cpp' | 'java';
-const supportedLanguages: SupportedLanguage[] = ['javascript', 'python', 'cpp', 'java'];
+type SupportedLanguage = 'javascript' | 'typescript' | 'python' | 'cpp' | 'java';
+const supportedLanguages: SupportedLanguage[] = ['javascript', 'typescript', 'python', 'cpp', 'java'];
 
 function getSupportedLanguage(language: string): SupportedLanguage {
   return supportedLanguages.includes(language as SupportedLanguage)
@@ -522,6 +522,7 @@ export const StudentAssessmentIDEPage: React.FC = () => {
                 className="bg-[var(--bg-surface-secondary)] border border-[var(--border-default)] rounded-md px-2 py-1 text-xs font-mono text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--border-focus)]"
               >
                 <option value="javascript">JavaScript (Node.js)</option>
+                <option value="typescript">TypeScript</option>
                 <option value="python">Python 3.11</option>
                 <option value="cpp">C++ (GCC 13)</option>
                 <option value="java">Java 21</option>
