@@ -112,6 +112,12 @@ export interface StudentNotificationPreferences {
   classReminderHours: number;
   assessmentReminderHours: number;
   assignmentReminderHours: number;
+  emailNotificationsEnabled: boolean;
+  emailClassAlertsEnabled: boolean;
+  emailAssessmentAlertsEnabled: boolean;
+  emailAssignmentAlertsEnabled: boolean;
+  emailResultsEnabled: boolean;
+  emailAnnouncementsEnabled: boolean;
 }
 
 export interface StudentPreferences {
@@ -180,6 +186,12 @@ const defaultNotificationPreferences: StudentNotificationPreferences = {
   classReminderHours: 24,
   assessmentReminderHours: 24,
   assignmentReminderHours: 24,
+  emailNotificationsEnabled: false,
+  emailClassAlertsEnabled: true,
+  emailAssessmentAlertsEnabled: true,
+  emailAssignmentAlertsEnabled: true,
+  emailResultsEnabled: true,
+  emailAnnouncementsEnabled: true,
 };
 
 function requireSupabase() {
@@ -826,6 +838,12 @@ class StudentService {
       classReminderHours: data.class_reminder_hours,
       assessmentReminderHours: data.assessment_reminder_hours,
       assignmentReminderHours: data.assignment_reminder_hours,
+      emailNotificationsEnabled: data.email_notifications_enabled ?? false,
+      emailClassAlertsEnabled: data.email_class_alerts_enabled ?? true,
+      emailAssessmentAlertsEnabled: data.email_assessment_alerts_enabled ?? true,
+      emailAssignmentAlertsEnabled: data.email_assignment_alerts_enabled ?? true,
+      emailResultsEnabled: data.email_results_enabled ?? true,
+      emailAnnouncementsEnabled: data.email_announcements_enabled ?? true,
     };
   }
 
@@ -853,6 +871,12 @@ class StudentService {
         class_reminder_hours: preferences.classReminderHours,
         assessment_reminder_hours: preferences.assessmentReminderHours,
         assignment_reminder_hours: preferences.assignmentReminderHours,
+        email_notifications_enabled: preferences.emailNotificationsEnabled,
+        email_class_alerts_enabled: preferences.emailClassAlertsEnabled,
+        email_assessment_alerts_enabled: preferences.emailAssessmentAlertsEnabled,
+        email_assignment_alerts_enabled: preferences.emailAssignmentAlertsEnabled,
+        email_results_enabled: preferences.emailResultsEnabled,
+        email_announcements_enabled: preferences.emailAnnouncementsEnabled,
         updated_at: new Date().toISOString(),
       },
       { onConflict: 'user_id' }
