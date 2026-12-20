@@ -74,11 +74,16 @@ export interface StudentExecutionLog {
   attemptNumber?: number;
 }
 
-export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> {}
+export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> {
+  studentProgress: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  submittedQuestionIds: string[];
+  studentScore: number;
+}
 
 export interface StudentWork extends Omit<AssignmentSubmission, 'studentName' | 'studentEmail'> {}
 
 export interface StudentAssignment extends Omit<Assignment, 'submissionsCount' | 'totalStudents'> {
+  allowedLanguages: string[];
   studentSubmission?: StudentWork;
 }
 
@@ -194,6 +199,8 @@ const defaultNotificationPreferences: StudentNotificationPreferences = {
   emailAnnouncementsEnabled: true,
 };
 
+const supportedAssignmentLanguages = ['javascript', 'typescript', 'python', 'cpp', 'java'];
+
 function requireSupabase() {
   if (!supabase) {
     throw new Error('Supabase is not configured. Set the required VITE_SUPABASE environment variables.');
@@ -276,6 +283,9 @@ function mapAssessment(row: Record<string, any>): StudentAssessment {
     questionsCount: (row.question_ids || []).length,
     createdAt: row.created_at,
     authorName: row.author_name || undefined,
+    studentProgress: 'NOT_STARTED',
+    submittedQuestionIds: [],
+    studentScore: 0,
   };
 }
 
@@ -372,6 +382,7 @@ function toStudentAssignment(
         maxGrade: submission.max_grade,
         feedback: submission.feedback || undefined,
         content: submission.content,
+        language: submission.language || undefined,
         fileName: submission.file_name || undefined,
       }
     : undefined;
@@ -385,6 +396,9 @@ function toStudentAssignment(
     dueDate: row.due_date,
     totalPoints: row.total_points,
     status: row.status,
+    allowedLanguages: Array.isArray(row.allowed_languages)
+      ? row.allowed_languages.filter((language: string) => supportedAssignmentLanguages.includes(language))
+      : supportedAssignmentLanguages,
     tags: row.tags || [],
     attachments: row.attachments || [],
     createdAt: row.created_at,
@@ -495,7 +509,46 @@ class StudentService {
       .overlaps('batch_ids', profile.batchIds)
       .order('start_time', { ascending: true });
     throwOnError(error);
-    return (data || []).map((row) => mapAssessment(row));
+    const assessments = (data || []).map((row) => mapAssessment(row));
+    if (!assessments.length) return [];
+
+    const { data: submissionRows, error: submissionError } = await client
+      .from('submissions')
+      .select('assessment_id, question_id, score, submitted_at, id')
+      .eq('student_id', profile.id)
+      .in('assessment_id', assessments.map((assessment) => assessment.id))
+      .order('submitted_at', { ascending: false })
+      .order('id', { ascending: false });
+    throwOnError(submissionError);
+
+    const latestSubmissionByQuestion = new Map<string, Record<string, any>>();
+    for (const row of submissionRows || []) {
+      const key = `${row.assessment_id}:${row.question_id}`;
+      if (!latestSubmissionByQuestion.has(key)) {
+        latestSubmissionByQuestion.set(key, row);
+      }
+    }
+
+    return assessments.map((assessment) => {
+      const submittedQuestionIds = assessment.questionIds.filter((questionId) =>
+        latestSubmissionByQuestion.has(`${assessment.id}:${questionId}`)
+      );
+      const studentScore = submittedQuestionIds.reduce(
+        (score, questionId) =>
+          score + Number(latestSubmissionByQuestion.get(`${assessment.id}:${questionId}`)?.score || 0),
+        0
+      );
+      return {
+        ...assessment,
+        studentProgress: submittedQuestionIds.length === 0
+          ? 'NOT_STARTED'
+          : submittedQuestionIds.length === assessment.questionIds.length
+            ? 'COMPLETED'
+            : 'IN_PROGRESS',
+        submittedQuestionIds,
+        studentScore,
+      };
+    });
   }
 
   async getPublishedQuestions(): Promise<Question[]> {
@@ -735,13 +788,17 @@ class StudentService {
     });
   }
 
-  async submitAssignment(assignmentId: string, content: string): Promise<AssignmentSubmission> {
+  async submitAssignment(assignmentId: string, content: string, language: string): Promise<AssignmentSubmission> {
     const client = requireSupabase();
     const profile = await this.getProfile();
     const assignment = (await this.getAssignments()).find((item) => item.id === assignmentId);
     if (!assignment) throw new Error('Assignment not found or not assigned to your batch.');
     if (assignment.status !== 'ACTIVE') throw new Error('This assignment is not accepting submissions.');
     if (assignment.studentSubmission) throw new Error('You have already submitted this assignment.');
+    if (!assignment.allowedLanguages.includes(language)) {
+      throw new Error('The selected programming language is not allowed for this assignment.');
+    }
+    if (!content.trim()) throw new Error('Add your code solution before submitting.');
     const status = new Date(assignment.dueDate) < new Date() ? 'LATE' : 'SUBMITTED';
     const { data, error } = await client
       .from('assignment_submissions')
@@ -750,7 +807,8 @@ class StudentService {
         student_id: profile.id,
         status,
         max_grade: assignment.totalPoints,
-        content,
+        content: content.trim(),
+        language,
       })
       .select('*')
       .single();
@@ -767,6 +825,7 @@ class StudentService {
       maxGrade: data.max_grade,
       feedback: data.feedback || undefined,
       content: data.content,
+      language: data.language || undefined,
       fileName: data.file_name || undefined,
     };
   }
