@@ -1,5 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { Award, CalendarDays, Flame, Sparkles, Zap } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Award, Bell, CalendarDays, Check, CheckCheck, Flame, Sparkles, Zap } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -16,9 +17,14 @@ import {
 } from 'recharts';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { StatCard } from '@/components/ui/StatCard';
-import { studentService, StudentPerformanceData } from '@/services/studentService';
+import {
+  studentService,
+  StudentNotificationPreferences,
+  StudentPerformanceData,
+} from '@/services/studentService';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { formatDate } from '@/lib/utils';
+import { supabase } from '@/lib/supabase';
 
 export const StudentPerformancePage: React.FC = () => {
   const { theme } = useThemeStore();
@@ -175,35 +181,249 @@ export const StudentPerformancePage: React.FC = () => {
 
 export const StudentNotificationsPage: React.FC = () => {
   const [notifications, setNotifications] = useState<Awaited<ReturnType<typeof studentService.getNotifications>>>([]);
+  const [assessments, setAssessments] = useState<Awaited<ReturnType<typeof studentService.getAssessments>>>([]);
+  const [assignments, setAssignments] = useState<Awaited<ReturnType<typeof studentService.getAssignments>>>([]);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [studentId, setStudentId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
+  const unreadCount = useMemo(() => notifications.filter((item) => !item.readAt).length, [notifications]);
+  const visibleNotifications = useMemo(
+    () => filter === 'unread' ? notifications.filter((item) => !item.readAt) : notifications,
+    [filter, notifications]
+  );
+  const reloadNotifications = useCallback(async () => {
+    const items = await studentService.getNotifications();
+    setNotifications(items);
+    setError(null);
+  }, []);
 
   useEffect(() => {
-    studentService.getNotifications().then(setNotifications).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements.');
+    let active = true;
+    Promise.all([
+      studentService.getNotifications(),
+      studentService.getAssessments(),
+      studentService.getAssignments(),
+      studentService.getProfile(),
+    ]).then(([items, studentAssessments, studentAssignments, profile]) => {
+      if (active) {
+        setNotifications(items);
+        setAssessments(studentAssessments);
+        setAssignments(studentAssignments);
+        setStudentId(profile.id);
+      }
+    }).catch((loadError: unknown) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load student notifications.');
     });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (!studentId || !supabase) return;
+    const channel = supabase
+      .channel(`student-notifications-${studentId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'student_notifications', filter: `student_id=eq.${studentId}` },
+        () => {
+          reloadNotifications().catch((loadError: unknown) => {
+            setError(loadError instanceof Error ? loadError.message : 'Unable to refresh notifications.');
+          });
+        }
+      )
+      .subscribe((status, subscriptionError) => {
+        if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setError(subscriptionError?.message || `Realtime notification updates ${status.toLowerCase()}.`);
+        }
+      });
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [reloadNotifications, studentId]);
+
+  useEffect(() => {
+    const refreshOnFocus = () => {
+      reloadNotifications().catch((loadError: unknown) => {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to refresh notifications.');
+      });
+    };
+    window.addEventListener('focus', refreshOnFocus);
+    return () => window.removeEventListener('focus', refreshOnFocus);
+  }, [reloadNotifications]);
+
+  const markRead = async (id: string) => {
+    setActionError(null);
+    try {
+      await studentService.markNotificationRead(id);
+      setNotifications((current) => current.map((item) =>
+        item.id === id ? { ...item, readAt: new Date().toISOString() } : item
+      ));
+    } catch (actionFailure) {
+      setActionError(actionFailure instanceof Error ? actionFailure.message : 'Unable to mark the notification as read.');
+    }
+  };
+
+  const markAllRead = async () => {
+    setActionError(null);
+    setIsMarkingAllRead(true);
+    try {
+      await studentService.markAllNotificationsRead();
+      const readAt = new Date().toISOString();
+      setNotifications((current) => current.map((item) => ({ ...item, readAt: item.readAt || readAt })));
+    } catch (actionFailure) {
+      setActionError(actionFailure instanceof Error ? actionFailure.message : 'Unable to mark notifications as read.');
+    } finally {
+      setIsMarkingAllRead(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Notifications & Announcements</h2>
-        <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
-          Published announcements for your enrolled batches.
-        </p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Notifications</h2>
+          <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">
+            Classes, assessments, assignments, results, and instructor announcements.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={markAllRead}
+          disabled={unreadCount === 0 || isMarkingAllRead}
+          className="inline-flex items-center justify-center gap-2 rounded-lg border border-[var(--border-default)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <CheckCheck size={14} />
+          {isMarkingAllRead ? 'Marking…' : `Mark all as read${unreadCount ? ` (${unreadCount})` : ''}`}
+        </button>
       </div>
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {actionError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{actionError}</p>}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex gap-2" role="group" aria-label="Filter notifications">
+          {(['all', 'unread'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setFilter(value)}
+              aria-pressed={filter === value}
+              className={`rounded-full px-3 py-1.5 text-xs font-semibold capitalize ${
+                filter === value
+                  ? 'bg-blue-600 text-white'
+                  : 'border border-[var(--border-default)] text-[var(--text-secondary)]'
+              }`}
+            >
+              {value}{value === 'unread' ? ` (${unreadCount})` : ''}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-[var(--text-muted)]">{notifications.length} total</span>
+      </div>
       <div className="space-y-3">
-        {notifications.map((notification) => (
-          <Card key={notification.id} className="p-4">
-            <h4 className="text-sm font-semibold text-[var(--text-primary)]">{notification.title}</h4>
-            <p className="text-xs text-[var(--text-secondary)] mt-1">{notification.message}</p>
-            <time className="block text-[11px] text-[var(--text-muted)] font-mono mt-3">
-              {formatDate(notification.createdAt)}
-            </time>
-          </Card>
-        ))}
-        {!error && notifications.length === 0 && (
-          <p className="text-sm text-[var(--text-muted)]">There are no published announcements for your batches.</p>
+        {visibleNotifications.map((notification) => {
+          const announcementText = `${notification.title} ${notification.message}`.toLocaleLowerCase();
+          const relatedLinks = notification.type === 'announcement' ? [
+            ...assessments
+              .filter((assessment) => assessment.title.trim().length > 2
+                && announcementText.includes(assessment.title.trim().toLocaleLowerCase()))
+              .map((assessment) => ({
+                id: `assessment-${assessment.id}`,
+                label: `Open assessment: ${assessment.title}`,
+                to: assessment.status === 'IN_PROGRESS' && assessment.questionIds[0]
+                  ? `/student/assessments/${assessment.id}/question/${assessment.questionIds[0]}`
+                  : `/student/assessments?assessmentId=${encodeURIComponent(assessment.id)}`,
+              })),
+            ...assignments
+              .filter((assignment) => assignment.title.trim().length > 2
+                && announcementText.includes(assignment.title.trim().toLocaleLowerCase()))
+              .map((assignment) => ({
+                id: `assignment-${assignment.id}`,
+                label: `Open assignment: ${assignment.title}`,
+                to: `/student/assignments?assignmentId=${encodeURIComponent(assignment.id)}`,
+              })),
+          ] : [];
+          const internalActionUrl = notification.actionUrl?.startsWith('/student/')
+            ? notification.actionUrl
+            : null;
+          let externalActionUrl: string | null = null;
+          if (notification.actionUrl && !internalActionUrl) {
+            try {
+              const parsedUrl = new URL(notification.actionUrl);
+              if (parsedUrl.protocol === 'https:' || parsedUrl.protocol === 'http:') {
+                externalActionUrl = parsedUrl.href;
+              }
+            } catch {
+              externalActionUrl = null;
+            }
+          }
+
+          return (
+            <Card
+              key={notification.id}
+              className={`p-4 ${notification.readAt ? '' : 'border-blue-400/70 bg-blue-50/40 dark:bg-blue-950/10'}`}
+            >
+              <div className="flex items-start justify-between gap-3">
+               <div className="min-w-0">
+                 <div className="flex flex-wrap items-center gap-2">
+                   <span className="rounded-full bg-[var(--bg-surface-secondary)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                     {notification.type.replaceAll('_', ' ')}
+                   </span>
+                   {!notification.readAt && <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">NEW</span>}
+                 </div>
+                 <h4 className="mt-2 text-sm font-semibold text-[var(--text-primary)]">{notification.title}</h4>
+                 <p className="text-xs text-[var(--text-secondary)] mt-1">{notification.message}</p>
+                 {(internalActionUrl || externalActionUrl || relatedLinks.length > 0) && (
+                   <div className="mt-3 flex flex-wrap gap-3">
+                     {internalActionUrl && (
+                       <Link to={internalActionUrl} className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
+                         Open related item
+                       </Link>
+                     )}
+                     {externalActionUrl && (
+                       <a
+                         href={externalActionUrl}
+                         target="_blank"
+                         rel="noopener noreferrer"
+                         className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                       >
+                         Open class link
+                       </a>
+                     )}
+                     {relatedLinks.map((item) => (
+                       <Link
+                         key={item.id}
+                         to={item.to}
+                         className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                       >
+                         {item.label}
+                       </Link>
+                     ))}
+                   </div>
+                 )}
+                 <time className="block text-[11px] text-[var(--text-muted)] font-mono mt-3">
+                   {formatDate(notification.createdAt)}
+                 </time>
+               </div>
+               {!notification.readAt && (
+                 <button
+                   type="button"
+                   onClick={() => markRead(notification.id)}
+                   aria-label={`Mark ${notification.title} as read`}
+                   className="shrink-0 rounded-lg p-2 text-[var(--text-muted)] hover:bg-[var(--bg-surface-secondary)] hover:text-[var(--text-primary)]"
+                 >
+                   <Check size={15} />
+                 </button>
+               )}
+              </div>
+            </Card>
+          );
+        })}
+        {!error && visibleNotifications.length === 0 && (
+          <p className="text-sm text-[var(--text-muted)]">
+            {filter === 'unread' ? 'You are all caught up.' : 'No notifications yet.'}
+          </p>
         )}
       </div>
     </div>
@@ -269,14 +489,29 @@ export const StudentProfilePage: React.FC = () => {
 
 export const StudentSettingsPage: React.FC = () => {
   const [preferences, setPreferences] = useState<Awaited<ReturnType<typeof studentService.getPreferences>> | null>(null);
+  const [notificationPreferences, setNotificationPreferences] = useState<StudentNotificationPreferences | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notificationError, setNotificationError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [notificationPreferencesSaved, setNotificationPreferencesSaved] = useState(false);
+  const [isSavingNotificationPreferences, setIsSavingNotificationPreferences] = useState(false);
 
   useEffect(() => {
-    studentService.getPreferences().then(setPreferences).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load preferences.');
+    let active = true;
+    studentService.getPreferences().then((value) => {
+      if (active) setPreferences(value);
+    }).catch((loadError: unknown) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load IDE preferences.');
     });
+    studentService.getNotificationPreferences().then((value) => {
+      if (active) setNotificationPreferences(value);
+    }).catch((loadError: unknown) => {
+      if (active) setNotificationError(loadError instanceof Error ? loadError.message : 'Unable to load notification preferences.');
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const updatePreference = (key: keyof NonNullable<typeof preferences>, value: string | boolean) => {
@@ -299,12 +534,60 @@ export const StudentSettingsPage: React.FC = () => {
     }
   };
 
+  function updateNotificationPreference<K extends keyof StudentNotificationPreferences>(
+    key: K,
+    value: StudentNotificationPreferences[K]
+  ) {
+    setNotificationPreferences((current) => current ? { ...current, [key]: value } : current);
+    setNotificationPreferencesSaved(false);
+  }
+
+  const saveNotificationPreferences = async () => {
+    if (!notificationPreferences) return;
+    setIsSavingNotificationPreferences(true);
+    setNotificationError(null);
+    setNotificationPreferencesSaved(false);
+    try {
+      await studentService.updateNotificationPreferences(notificationPreferences);
+      setNotificationPreferencesSaved(true);
+    } catch (saveError) {
+      setNotificationError(saveError instanceof Error ? saveError.message : 'Unable to save notification preferences.');
+    } finally {
+      setIsSavingNotificationPreferences(false);
+    }
+  };
+
+  const notificationCategories: {
+    key: keyof Pick<StudentNotificationPreferences,
+      'liveClassEnabled' | 'assessmentUpcomingEnabled' | 'assignmentDeadlineEnabled'
+      | 'assessmentResultsEnabled' | 'assignmentEvaluationEnabled' | 'instructorAnnouncementsEnabled'>;
+    label: string;
+  }[] = [
+    { key: 'liveClassEnabled', label: 'Live class alerts' },
+    { key: 'assessmentUpcomingEnabled', label: 'Upcoming assessments' },
+    { key: 'assignmentDeadlineEnabled', label: 'Assignment deadlines' },
+    { key: 'assessmentResultsEnabled', label: 'Assessment results' },
+    { key: 'assignmentEvaluationEnabled', label: 'Assignment evaluations' },
+    { key: 'instructorAnnouncementsEnabled', label: 'Instructor announcements' },
+  ];
+
+  const reminderIntervals: {
+    key: keyof Pick<StudentNotificationPreferences,
+      'classReminderHours' | 'assessmentReminderHours' | 'assignmentReminderHours'>;
+    label: string;
+  }[] = [
+    { key: 'classReminderHours', label: 'Class reminder window (hours; date-based)' },
+    { key: 'assessmentReminderHours', label: 'Assessment reminder (hours before)' },
+    { key: 'assignmentReminderHours', label: 'Assignment reminder (hours before)' },
+  ];
+
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">IDE & Account Preferences</h2>
+        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Student Settings</h2>
       </div>
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {notificationError && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{notificationError}</p>}
       {preferences && (
         <Card className="p-6 space-y-5 text-sm text-[var(--text-secondary)]">
           <label className="block space-y-2 text-[var(--text-primary)]">
@@ -340,6 +623,68 @@ export const StudentSettingsPage: React.FC = () => {
           {saved && <p role="status" className="text-emerald-600 dark:text-emerald-400">Preferences saved.</p>}
         </Card>
       )}
+      <Card className="p-6 space-y-5">
+        <div className="flex items-center gap-2">
+          <Bell size={17} className="text-blue-500" />
+          <div>
+            <h3 className="text-sm font-semibold text-[var(--text-primary)]">Notification Preferences</h3>
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Choose which student alerts you receive and when reminders are generated.
+            </p>
+          </div>
+        </div>
+        {notificationPreferences && (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {notificationCategories.map(({ key, label }) => (
+                <label key={key} className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-primary)]">
+                  <input
+                    type="checkbox"
+                    checked={notificationPreferences[key]}
+                    onChange={(event) => updateNotificationPreference(key, event.target.checked)}
+                    className="accent-blue-600"
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              {reminderIntervals.map(({ key, label }) => (
+                <label key={key} className="space-y-1.5 text-xs text-[var(--text-secondary)]">
+                  <span>{label}</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={168}
+                    step={1}
+                    value={notificationPreferences[key]}
+                    onChange={(event) => updateNotificationPreference(key, Number(event.target.value))}
+                    className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] px-3 py-2 text-[var(--text-primary)]"
+                  />
+                </label>
+              ))}
+            </div>
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Reminder intervals: 1–168 hours. Reminders are synchronized when Notifications loads or regains focus; class timing uses the scheduled date.
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={saveNotificationPreferences}
+                disabled={isSavingNotificationPreferences}
+                className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {isSavingNotificationPreferences ? 'Saving…' : 'Save notification preferences'}
+              </button>
+              {notificationPreferencesSaved && (
+                <span role="status" className="inline-flex items-center gap-1 text-xs text-emerald-600">
+                  <Check size={13} /> Notification preferences saved.
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </Card>
     </div>
   );
 };

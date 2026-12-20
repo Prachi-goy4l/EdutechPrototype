@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, CheckCircle2, Clock, Cpu, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
@@ -169,13 +169,38 @@ export const StudentAssignmentsPage: React.FC = () => {
   const [content, setContent] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedAssignmentId = searchParams.get('assignmentId');
   const selectedAssignment = assignments.find((assignment) => assignment.id === selectedId);
 
   useEffect(() => {
-    studentService.getAssignments().then(setAssignments).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load assignments.');
+    let active = true;
+    studentService.getAssignments().then((items) => {
+      if (!active) return;
+      setAssignments(items);
+      const requestedAssignment = items.find((assignment) => assignment.id === requestedAssignmentId);
+      if (requestedAssignment) {
+        setSelectedId(requestedAssignment.id);
+        setContent(requestedAssignment.studentSubmission?.content || '');
+      }
+    }).catch((loadError: unknown) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load assignments.');
+    }).finally(() => {
+      if (active) setIsLoading(false);
     });
-  }, []);
+    return () => {
+      active = false;
+    };
+  }, [requestedAssignmentId]);
+
+  useEffect(() => {
+    if (!selectedAssignment) return;
+    document.getElementById('selected-assignment')?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  }, [selectedAssignment]);
 
   const submitAssignment = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -206,9 +231,15 @@ export const StudentAssignmentsPage: React.FC = () => {
       </div>
 
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {isLoading && <p role="status" className="text-sm text-[var(--text-secondary)]">Loading your assignments...</p>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {assignments.map((ag) => (
-          <Card key={ag.id} className="p-5 flex flex-col justify-between space-y-4" hoverable>
+          <Card
+            key={ag.id}
+            id={`assignment-${ag.id}`}
+            className={`p-5 flex flex-col justify-between space-y-4 ${requestedAssignmentId === ag.id ? 'ring-2 ring-blue-500' : ''}`}
+            hoverable
+          >
             <div className="space-y-3">
               <div className="flex items-start justify-between">
                 <Badge variant="primary" size="sm">Lab Task</Badge>
@@ -240,8 +271,10 @@ export const StudentAssignmentsPage: React.FC = () => {
                 className="w-full"
                 disabled={!ag.studentSubmission && ag.status !== 'ACTIVE'}
                 onClick={() => {
-                  setSelectedId(selectedId === ag.id ? null : ag.id);
-                  setContent(ag.studentSubmission?.content || '');
+                  const nextSelectedId = selectedId === ag.id ? null : ag.id;
+                  setSelectedId(nextSelectedId);
+                  setContent(nextSelectedId ? ag.studentSubmission?.content || '' : '');
+                  setSearchParams(nextSelectedId ? { assignmentId: nextSelectedId } : {}, { replace: true });
                   setError(null);
                 }}
               >
@@ -252,10 +285,10 @@ export const StudentAssignmentsPage: React.FC = () => {
             </div>
           </Card>
         ))}
-        {!assignments.length && !error && <p className="text-sm text-[var(--text-secondary)]">No assignments are assigned to your batches.</p>}
+        {!isLoading && !assignments.length && !error && <p className="text-sm text-[var(--text-secondary)]">No assignments are assigned to your batches.</p>}
       </div>
       {selectedAssignment && (
-        <Card className="p-5 space-y-4">
+        <Card id="selected-assignment" className="p-5 space-y-4">
           <div>
             <h3 className="font-semibold text-[var(--text-primary)]">{selectedAssignment.title}</h3>
             <p className="text-xs text-[var(--text-secondary)] mt-1">{selectedAssignment.description}</p>
