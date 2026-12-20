@@ -74,7 +74,11 @@ export interface StudentExecutionLog {
   attemptNumber?: number;
 }
 
-export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> {}
+export interface StudentAssessment extends Omit<Assessment, 'submissionsCount'> {
+  studentProgress: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  submittedQuestionIds: string[];
+  studentScore: number;
+}
 
 export interface StudentWork extends Omit<AssignmentSubmission, 'studentName' | 'studentEmail'> {}
 
@@ -279,6 +283,9 @@ function mapAssessment(row: Record<string, any>): StudentAssessment {
     questionsCount: (row.question_ids || []).length,
     createdAt: row.created_at,
     authorName: row.author_name || undefined,
+    studentProgress: 'NOT_STARTED',
+    submittedQuestionIds: [],
+    studentScore: 0,
   };
 }
 
@@ -502,7 +509,46 @@ class StudentService {
       .overlaps('batch_ids', profile.batchIds)
       .order('start_time', { ascending: true });
     throwOnError(error);
-    return (data || []).map((row) => mapAssessment(row));
+    const assessments = (data || []).map((row) => mapAssessment(row));
+    if (!assessments.length) return [];
+
+    const { data: submissionRows, error: submissionError } = await client
+      .from('submissions')
+      .select('assessment_id, question_id, score, submitted_at, id')
+      .eq('student_id', profile.id)
+      .in('assessment_id', assessments.map((assessment) => assessment.id))
+      .order('submitted_at', { ascending: false })
+      .order('id', { ascending: false });
+    throwOnError(submissionError);
+
+    const latestSubmissionByQuestion = new Map<string, Record<string, any>>();
+    for (const row of submissionRows || []) {
+      const key = `${row.assessment_id}:${row.question_id}`;
+      if (!latestSubmissionByQuestion.has(key)) {
+        latestSubmissionByQuestion.set(key, row);
+      }
+    }
+
+    return assessments.map((assessment) => {
+      const submittedQuestionIds = assessment.questionIds.filter((questionId) =>
+        latestSubmissionByQuestion.has(`${assessment.id}:${questionId}`)
+      );
+      const studentScore = submittedQuestionIds.reduce(
+        (score, questionId) =>
+          score + Number(latestSubmissionByQuestion.get(`${assessment.id}:${questionId}`)?.score || 0),
+        0
+      );
+      return {
+        ...assessment,
+        studentProgress: submittedQuestionIds.length === 0
+          ? 'NOT_STARTED'
+          : submittedQuestionIds.length === assessment.questionIds.length
+            ? 'COMPLETED'
+            : 'IN_PROGRESS',
+        submittedQuestionIds,
+        studentScore,
+      };
+    });
   }
 
   async getPublishedQuestions(): Promise<Question[]> {
