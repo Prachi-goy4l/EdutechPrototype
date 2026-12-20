@@ -31,6 +31,20 @@ type ProfileRow = {
 export interface StudentProfile extends User {
   batchIds: string[];
   batchName: string;
+  enrollments: StudentEnrollment[];
+}
+
+export interface StudentEnrollment {
+  batchId: string;
+  batchName: string;
+  enrolledAt: string;
+}
+
+export interface StudentProfileUpdate {
+  name: string;
+  avatar: string;
+  phone: string;
+  bio: string;
 }
 
 export interface StudentSubmission extends Submission {
@@ -179,7 +193,7 @@ function throwOnError(error: { message: string } | null) {
   if (error) throw new Error(error.message);
 }
 
-function mapProfile(row: ProfileRow, batchIds: string[], batchNames: string[]): StudentProfile {
+function mapProfile(row: ProfileRow, enrollments: StudentEnrollment[]): StudentProfile {
   return {
     id: row.id,
     name: row.name,
@@ -197,8 +211,9 @@ function mapProfile(row: ProfileRow, batchIds: string[], batchNames: string[]): 
     joinedDate: row.joined_date,
     phone: row.phone || undefined,
     bio: row.bio || undefined,
-    batchIds,
-    batchName: batchNames.join(', '),
+    batchIds: enrollments.map((enrollment) => enrollment.batchId),
+    batchName: enrollments.map((enrollment) => enrollment.batchName).join(', '),
+    enrollments,
   };
 }
 
@@ -390,18 +405,19 @@ class StudentService {
 
       const { data: enrollments, error: enrollmentError } = await client
         .from('batch_enrollments')
-        .select('batch_id, batches(name)')
+        .select('batch_id, enrolled_at, batches(name)')
         .eq('student_id', row.id);
       throwOnError(enrollmentError);
 
-      const batchIds = (enrollments || []).map((item) => item.batch_id);
-      const batchNames = (enrollments || [])
-        .map((item) => {
-          const batch = item.batches as unknown as { name?: string } | null;
-          return batch?.name;
-        })
-        .filter((name): name is string => Boolean(name));
-      return mapProfile(row as ProfileRow, batchIds, batchNames);
+      const enrollmentDetails = (enrollments || []).map((item) => {
+        const batch = item.batches as unknown as { name?: string } | null;
+        return {
+          batchId: item.batch_id,
+          batchName: batch?.name || 'Batch',
+          enrolledAt: item.enrolled_at,
+        };
+      });
+      return mapProfile(row as ProfileRow, enrollmentDetails);
     })().catch((error: unknown) => {
       this.profilePromise = null;
       this.profileAuthId = null;
@@ -409,6 +425,51 @@ class StudentService {
     });
 
     return this.profilePromise;
+  }
+
+  async updatePersonalProfile(updates: StudentProfileUpdate): Promise<StudentProfile> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const name = updates.name.trim();
+    const avatar = updates.avatar.trim();
+    const phone = updates.phone.trim();
+    const bio = updates.bio.trim();
+
+    if (!name || name.length > 120) {
+      throw new Error('Name is required and must be 120 characters or fewer.');
+    }
+    if (avatar.length > 2048) {
+      throw new Error('Profile photo URL must be 2048 characters or fewer.');
+    }
+    if (avatar) {
+      let photoUrl: URL;
+      try {
+        photoUrl = new URL(avatar);
+      } catch {
+        throw new Error('Enter a valid HTTPS profile photo URL.');
+      }
+      if (photoUrl.protocol !== 'https:') {
+        throw new Error('Profile photo URL must use HTTPS.');
+      }
+    }
+    if (phone.length > 40) throw new Error('Phone number must be 40 characters or fewer.');
+    if (bio.length > 500) throw new Error('Bio must be 500 characters or fewer.');
+
+    const { error } = await client
+      .from('profiles')
+      .update({
+        name,
+        avatar,
+        phone: phone || null,
+        bio: bio || null,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', profile.id);
+    throwOnError(error);
+
+    this.profilePromise = null;
+    this.profileAuthId = null;
+    return this.getProfile();
   }
 
   async getAssessments(): Promise<StudentAssessment[]> {

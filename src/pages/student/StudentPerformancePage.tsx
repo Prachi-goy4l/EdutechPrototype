@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, Bell, CalendarDays, Check, CheckCheck, Flame, Sparkles, Zap } from 'lucide-react';
 import {
@@ -17,10 +17,12 @@ import {
 } from 'recharts';
 import { Card, CardHeader, CardTitle } from '@/components/ui/Card';
 import { StatCard } from '@/components/ui/StatCard';
+import { useAuthStore } from '@/stores/useAuthStore';
 import {
   studentService,
   StudentNotificationPreferences,
   StudentPerformanceData,
+  StudentProfileUpdate,
 } from '@/services/studentService';
 import { useThemeStore } from '@/stores/useThemeStore';
 import { formatDate } from '@/lib/utils';
@@ -432,56 +434,273 @@ export const StudentNotificationsPage: React.FC = () => {
 
 export const StudentProfilePage: React.FC = () => {
   const [profile, setProfile] = useState<Awaited<ReturnType<typeof studentService.getProfile>> | null>(null);
+  const [form, setForm] = useState<StudentProfileUpdate>({ name: '', avatar: '', phone: '', bio: '' });
   const [error, setError] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const editSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    studentService.getProfile().then(setProfile).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load your profile.');
+    let active = true;
+    studentService.getProfile().then((studentProfile) => {
+      if (!active) return;
+      setProfile(studentProfile);
+      setForm({
+        name: studentProfile.name,
+        avatar: studentProfile.avatar,
+        phone: studentProfile.phone || '',
+        bio: studentProfile.bio || '',
+      });
+    }).catch((loadError: unknown) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load your profile.');
     });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (isEditing) {
+      editSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [isEditing]);
+
+  const beginEditing = () => {
+    if (!profile) return;
+    setForm({
+      name: profile.name,
+      avatar: profile.avatar,
+      phone: profile.phone || '',
+      bio: profile.bio || '',
+    });
+    setError(null);
+    setSaved(false);
+    setIsEditing(true);
+  };
+
+  const cancelEditing = () => {
+    if (profile) {
+      setForm({
+        name: profile.name,
+        avatar: profile.avatar,
+        phone: profile.phone || '',
+        bio: profile.bio || '',
+      });
+    }
+    setError(null);
+    setIsEditing(false);
+  };
+
+  const saveProfile = async () => {
+    setIsSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const updatedProfile = await studentService.updatePersonalProfile(form);
+      setProfile(updatedProfile);
+      const authState = useAuthStore.getState();
+      if (authState.user?.id === updatedProfile.id) {
+        authState.setAuthenticatedUser({
+          ...authState.user,
+          name: updatedProfile.name,
+          avatar: updatedProfile.avatar,
+          phone: updatedProfile.phone,
+          bio: updatedProfile.bio,
+        }, authState.token || undefined);
+      }
+      setForm({
+        name: updatedProfile.name,
+        avatar: updatedProfile.avatar,
+        phone: updatedProfile.phone || '',
+        bio: updatedProfile.bio || '',
+      });
+      setIsEditing(false);
+      setSaved(true);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to save profile changes.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Learner Profile</h2>
+      <div className={`flex flex-wrap items-start justify-between gap-3 ${isEditing ? 'sticky top-0 z-20 -mx-3 bg-[var(--bg-canvas)] px-3 py-2 sm:-mx-6 sm:px-6 md:-mx-8 md:px-8' : ''}`}>
+        <div>
+          <h2 className="text-xl font-bold text-[var(--text-primary)] tracking-tight">Learner Profile</h2>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">Your personal and academic profile details.</p>
+        </div>
+        {profile && (
+          <button
+            type="button"
+            onClick={() => {
+              if (!isEditing) beginEditing();
+              else editSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            aria-expanded={isEditing}
+            aria-controls="student-profile-editor"
+            className="rounded-lg border border-[var(--border-default)] px-3 py-2 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-secondary)]"
+          >
+            {isEditing ? 'Editing profile' : 'Edit personal details'}
+          </button>
+        )}
       </div>
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {saved && <p role="status" className="text-sm text-emerald-600 dark:text-emerald-400">Profile changes saved.</p>}
       {profile && (
-        <Card className="p-6 space-y-5">
-          <div className="flex items-center gap-4 pb-4 border-b border-[var(--border-default)]">
-            {profile.avatar ? (
-              <img src={profile.avatar} alt="" className="w-16 h-16 rounded-full object-cover border-2 border-emerald-500" />
-            ) : (
-              <div aria-hidden="true" className="w-16 h-16 rounded-full border-2 border-emerald-500 flex items-center justify-center text-lg font-bold">
-                {profile.name.slice(0, 1).toUpperCase()}
+        <>
+          <Card className="p-6 space-y-5">
+            <div className="flex items-center gap-4 pb-4 border-b border-[var(--border-default)]">
+              {profile.avatar ? (
+                <img src={profile.avatar} alt={`${profile.name} profile`} className="h-16 w-16 rounded-full border-2 border-emerald-500 object-cover" />
+              ) : (
+                <div aria-hidden="true" className="flex h-16 w-16 items-center justify-center rounded-full border-2 border-emerald-500 text-lg font-bold">
+                  {profile.name.trim().slice(0, 1).toUpperCase() || 'S'}
+                </div>
+              )}
+              <div className="min-w-0">
+                <h3 className="text-lg font-bold text-[var(--text-primary)]">{profile.name}</h3>
+                <p className="text-xs text-[var(--text-secondary)]">{profile.email}</p>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  {profile.collegeName || profile.universityName || 'Academic affiliation not set'}
+                </p>
               </div>
-            )}
+            </div>
+            <div className="grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">Student ID</span>
+                <span className="break-all font-semibold text-[var(--text-primary)]">{profile.id}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">Email</span>
+                <span className="break-all font-semibold text-[var(--text-primary)]">{profile.email}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">Contact phone</span>
+                <span className="font-semibold text-[var(--text-primary)]">{profile.phone || 'Not provided'}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">University</span>
+                <span className="font-semibold text-[var(--text-primary)]">{profile.universityName || 'Not set'}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">College</span>
+                <span className="font-semibold text-[var(--text-primary)]">{profile.collegeName || 'Not set'}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">Department</span>
+                <span className="font-semibold text-[var(--text-primary)]">{profile.departmentName || 'Not set'}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">Account joined</span>
+                <span className="font-semibold text-[var(--text-primary)]">{formatDate(profile.joinedDate)}</span>
+              </div>
+              <div className="rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                <span className="mb-1 block text-[var(--text-muted)]">Account status</span>
+                <span className="font-semibold text-[var(--text-primary)]">{profile.status}</span>
+              </div>
+            </div>
+            {profile.bio && <p className="whitespace-pre-wrap text-sm text-[var(--text-secondary)]">{profile.bio}</p>}
+          </Card>
+
+          <Card className="p-6 space-y-4">
             <div>
-              <h3 className="text-lg font-bold text-[var(--text-primary)]">{profile.name}</h3>
-              <p className="text-xs text-[var(--text-secondary)]">{profile.email}</p>
-              <p className="text-xs text-[var(--text-secondary)] mt-1">{profile.collegeName || profile.universityName || 'Academic affiliation not set'}</p>
+              <h3 className="text-sm font-semibold text-[var(--text-primary)]">Batch & Enrollment Details</h3>
+              <p className="mt-1 text-xs text-[var(--text-secondary)]">Enrollment assignments are managed by your institution.</p>
             </div>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
-              <span className="text-[var(--text-muted)] block mb-1">Department</span>
-              <span className="font-semibold text-[var(--text-primary)]">{profile.departmentName || 'Not set'}</span>
+            {profile.enrollments.length ? (
+              <div className="space-y-3">
+                {profile.enrollments.map((enrollment) => (
+                  <div key={enrollment.batchId} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] p-3">
+                    <div>
+                      <p className="text-sm font-semibold text-[var(--text-primary)]">{enrollment.batchName}</p>
+                      <p className="mt-1 text-[11px] text-[var(--text-muted)]">Batch ID: {enrollment.batchId}</p>
+                    </div>
+                    <p className="text-xs text-[var(--text-secondary)]">Enrolled {formatDate(enrollment.enrolledAt)}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--text-muted)]">No batch enrollment found.</p>
+            )}
+          </Card>
+
+          {isEditing && (
+            <div id="student-profile-editor" ref={editSectionRef} className="scroll-mt-4">
+            <Card className="p-6 space-y-4">
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">Edit Personal Details</h3>
+                <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                  Email and academic enrollment details are managed by your account or institution.
+                </p>
+              </div>
+              <label className="block space-y-1.5 text-xs text-[var(--text-secondary)]">
+                <span>Student name</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={form.name}
+                  onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+              <label className="block space-y-1.5 text-xs text-[var(--text-secondary)]">
+                <span>Profile photo URL</span>
+                <input
+                  type="url"
+                  maxLength={2048}
+                  placeholder="https://example.com/photo.jpg"
+                  value={form.avatar}
+                  onChange={(event) => setForm((current) => ({ ...current, avatar: event.target.value }))}
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                />
+                <span className="block text-[11px] text-[var(--text-muted)]">Use a public HTTPS image URL.</span>
+              </label>
+              <label className="block space-y-1.5 text-xs text-[var(--text-secondary)]">
+                <span>Contact phone</span>
+                <input
+                  type="tel"
+                  maxLength={40}
+                  value={form.phone}
+                  onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))}
+                  className="w-full rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                />
+              </label>
+              <label className="block space-y-1.5 text-xs text-[var(--text-secondary)]">
+                <span>Bio</span>
+                <textarea
+                  rows={4}
+                  maxLength={500}
+                  value={form.bio}
+                  onChange={(event) => setForm((current) => ({ ...current, bio: event.target.value }))}
+                  className="w-full resize-y rounded-lg border border-[var(--border-default)] bg-[var(--bg-surface-secondary)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                />
+                <span className="block text-right text-[11px] text-[var(--text-muted)]">{form.bio.length}/500</span>
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={saveProfile}
+                  disabled={isSaving}
+                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  {isSaving ? 'Saving…' : 'Save profile'}
+                </button>
+                <button
+                  type="button"
+                  onClick={cancelEditing}
+                  disabled={isSaving}
+                  className="rounded-lg border border-[var(--border-default)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </Card>
             </div>
-            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
-              <span className="text-[var(--text-muted)] block mb-1">Enrolled batches</span>
-              <span className="font-semibold text-[var(--text-primary)]">{profile.batchName || 'No batch enrollment'}</span>
-            </div>
-            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
-              <span className="text-[var(--text-muted)] block mb-1">Joined</span>
-              <span className="font-semibold text-[var(--text-primary)]">{formatDate(profile.joinedDate)}</span>
-            </div>
-            <div className="p-3 bg-[var(--bg-surface-secondary)] rounded-lg border border-[var(--border-default)]">
-              <span className="text-[var(--text-muted)] block mb-1">Status</span>
-              <span className="font-semibold text-[var(--text-primary)]">{profile.status}</span>
-            </div>
-          </div>
-          {profile.bio && <p className="text-sm text-[var(--text-secondary)]">{profile.bio}</p>}
-        </Card>
+          )}
+        </>
       )}
     </div>
   );
