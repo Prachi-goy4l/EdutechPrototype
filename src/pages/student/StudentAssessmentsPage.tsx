@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Play, Shield } from 'lucide-react';
 import {
   studentService,
@@ -14,12 +14,36 @@ import { Badge } from '@/components/ui/Badge';
 export const StudentAssessmentsPage: React.FC = () => {
   const [assessments, setAssessments] = useState<StudentAssessment[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [searchParams] = useSearchParams();
+  const requestedAssessmentId = searchParams.get('assessmentId');
 
   useEffect(() => {
-    studentService.getAssessments().then(setAssessments).catch((loadError: unknown) => {
-      setError(loadError instanceof Error ? loadError.message : 'Unable to load assessments.');
-    });
+    let active = true;
+    studentService.getAssessments()
+      .then((result) => {
+        if (active) setAssessments(result);
+      })
+      .catch((loadError: unknown) => {
+        if (active) setError(loadError instanceof Error ? loadError.message : 'Unable to load assessments.');
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (isLoading || !requestedAssessmentId || !assessments.some((assessment) => assessment.id === requestedAssessmentId)) {
+      return;
+    }
+    document.getElementById(`assessment-${requestedAssessmentId}`)?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'center',
+    });
+  }, [assessments, isLoading, requestedAssessmentId]);
 
   return (
     <div className="space-y-6">
@@ -31,9 +55,15 @@ export const StudentAssessmentsPage: React.FC = () => {
       </div>
 
       {error && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+      {isLoading && <p role="status" className="text-sm text-[var(--text-secondary)]">Loading your assessments...</p>}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {assessments.map((as) => (
-          <Card key={as.id} className="p-5 flex flex-col justify-between space-y-4" hoverable>
+          <Card
+            key={as.id}
+            id={`assessment-${as.id}`}
+            className={`p-5 flex flex-col justify-between space-y-4 ${requestedAssessmentId === as.id ? 'ring-2 ring-blue-500' : ''}`}
+            hoverable
+          >
             <div className="space-y-3">
               <div className="flex items-start justify-between">
                 <Badge
@@ -71,23 +101,41 @@ export const StudentAssessmentsPage: React.FC = () => {
                   {as.settings.proctoring.enableWebcam ? 'Webcam + Fullscreen' : 'Standard'}
                 </span>
               </div>
+              <div className="flex justify-between gap-3 text-[var(--text-secondary)]">
+                <span className="text-[var(--text-muted)]">Opens:</span>
+                <span className="text-right font-medium text-[var(--text-primary)]">
+                  {new Date(as.startTime).toLocaleString()}
+                </span>
+              </div>
+              <div className="flex justify-between gap-3 text-[var(--text-secondary)]">
+                <span className="text-[var(--text-muted)]">Closes:</span>
+                <span className="text-right font-medium text-[var(--text-primary)]">
+                  {new Date(as.endTime).toLocaleString()}
+                </span>
+              </div>
             </div>
 
             <div className="pt-2">
-              {as.questionIds[0] && as.status !== 'COMPLETED' && as.status !== 'EXPIRED' ? <Link to={`/student/assessments/${as.id}/question/${as.questionIds[0]}`} className="block">
-                <Button
-                  variant={as.status === 'IN_PROGRESS' ? 'primary' : 'outline'}
-                  size="sm"
-                  className="w-full"
-                >
-                  <Play className="w-3.5 h-3.5 mr-1.5" />
-                  {as.status === 'IN_PROGRESS' ? 'Start Assessment' : 'View Instructions'}
+              {!as.questionIds.length ? (
+                <p className="text-center text-xs text-[var(--text-muted)]">No available questions.</p>
+              ) : as.status === 'IN_PROGRESS' ? (
+                <Link to={`/student/assessments/${as.id}/question/${as.questionIds[0]}`} className="block">
+                  <Button variant="primary" size="sm" className="w-full">
+                    <Play className="w-3.5 h-3.5 mr-1.5" />
+                    Start Assessment
+                  </Button>
+                </Link>
+              ) : (
+                <Button variant="outline" size="sm" className="w-full" disabled>
+                  {as.status === 'UPCOMING'
+                    ? 'Not Yet Available'
+                    : as.status === 'COMPLETED' ? 'Completed' : 'Expired'}
                 </Button>
-              </Link> : <p className="text-center text-xs text-[var(--text-muted)]">No available questions.</p>}
+              )}
             </div>
           </Card>
         ))}
-        {!error && assessments.length === 0 && <p className="text-sm text-[var(--text-secondary)]">No assessments are assigned to your batches.</p>}
+        {!isLoading && !error && assessments.length === 0 && <p className="text-sm text-[var(--text-secondary)]">No assessments are assigned to your batches.</p>}
       </div>
     </div>
   );

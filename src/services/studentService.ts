@@ -68,11 +68,36 @@ export interface StudentAssignment extends Omit<Assignment, 'submissionsCount' |
   studentSubmission?: StudentWork;
 }
 
-export interface StudentAnnouncement {
+export type StudentNotificationType =
+  | 'live_class'
+  | 'assessment_upcoming'
+  | 'assignment_deadline'
+  | 'assessment_result'
+  | 'assignment_evaluation'
+  | 'announcement';
+
+export interface StudentNotification {
   id: string;
+  type: StudentNotificationType;
   title: string;
   message: string;
   createdAt: string;
+  readAt: string | null;
+  entityType?: string;
+  entityId?: string;
+  actionUrl?: string;
+}
+
+export interface StudentNotificationPreferences {
+  liveClassEnabled: boolean;
+  assessmentUpcomingEnabled: boolean;
+  assignmentDeadlineEnabled: boolean;
+  assessmentResultsEnabled: boolean;
+  assignmentEvaluationEnabled: boolean;
+  instructorAnnouncementsEnabled: boolean;
+  classReminderHours: number;
+  assessmentReminderHours: number;
+  assignmentReminderHours: number;
 }
 
 export interface StudentPreferences {
@@ -129,6 +154,18 @@ const defaultPreferences: StudentPreferences = {
   autocompleteEnabled: true,
   bracketGuidesEnabled: true,
   successSoundEnabled: true,
+};
+
+const defaultNotificationPreferences: StudentNotificationPreferences = {
+  liveClassEnabled: true,
+  assessmentUpcomingEnabled: true,
+  assignmentDeadlineEnabled: true,
+  assessmentResultsEnabled: true,
+  assignmentEvaluationEnabled: true,
+  instructorAnnouncementsEnabled: true,
+  classReminderHours: 24,
+  assessmentReminderHours: 24,
+  assignmentReminderHours: 24,
 };
 
 function requireSupabase() {
@@ -405,6 +442,13 @@ class StudentService {
     const assessments = await this.getAssessments();
     const assessment = assessments.find((item) => item.id === assessmentId);
     if (!assessment) throw new Error('Assessment not found or not assigned to your batch.');
+    if (assessment.status !== 'IN_PROGRESS') {
+      throw new Error(
+        assessment.status === 'UPCOMING'
+          ? 'This assessment is not open yet.'
+          : 'This assessment is no longer available.'
+      );
+    }
     if (!assessment.questionIds.length) return { assessment, questions: [] };
 
     const { data: questionRows, error } = await client
@@ -654,23 +698,105 @@ class StudentService {
     };
   }
 
-  async getNotifications(): Promise<StudentAnnouncement[]> {
+  async getNotifications(): Promise<StudentNotification[]> {
     const client = requireSupabase();
     const profile = await this.getProfile();
-    if (!profile.batchIds.length) return [];
+    const { error: syncError } = await client.rpc('sync_student_notification_reminders');
+    throwOnError(syncError);
     const { data, error } = await client
-      .from('announcements')
+      .from('student_notifications')
       .select('*')
-      .eq('status', 'PUBLISHED')
-      .overlaps('batch_ids', profile.batchIds)
-      .order('publish_at', { ascending: false });
+      .eq('student_id', profile.id)
+      .order('created_at', { ascending: false });
     throwOnError(error);
     return (data || []).map((row) => ({
       id: row.id,
+      type: row.type,
       title: row.title,
       message: row.message,
-      createdAt: row.publish_at,
+      createdAt: row.created_at,
+      readAt: row.read_at,
+      entityType: row.entity_type || undefined,
+      entityId: row.entity_id || undefined,
+      actionUrl: row.action_url || undefined,
     }));
+  }
+
+  async markNotificationRead(notificationId: string): Promise<void> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { error } = await client
+      .from('student_notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', notificationId)
+      .eq('student_id', profile.id)
+      .is('read_at', null);
+    throwOnError(error);
+  }
+
+  async markAllNotificationsRead(): Promise<void> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { error } = await client
+      .from('student_notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('student_id', profile.id)
+      .is('read_at', null);
+    throwOnError(error);
+  }
+
+  async getNotificationPreferences(): Promise<StudentNotificationPreferences> {
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { data, error } = await client
+      .from('student_notification_preferences')
+      .select('*')
+      .eq('user_id', profile.id)
+      .maybeSingle();
+    throwOnError(error);
+    if (!data) return defaultNotificationPreferences;
+    return {
+      liveClassEnabled: data.live_class_enabled,
+      assessmentUpcomingEnabled: data.assessment_upcoming_enabled,
+      assignmentDeadlineEnabled: data.assignment_deadline_enabled,
+      assessmentResultsEnabled: data.assessment_results_enabled,
+      assignmentEvaluationEnabled: data.assignment_evaluation_enabled,
+      instructorAnnouncementsEnabled: data.instructor_announcements_enabled,
+      classReminderHours: data.class_reminder_hours,
+      assessmentReminderHours: data.assessment_reminder_hours,
+      assignmentReminderHours: data.assignment_reminder_hours,
+    };
+  }
+
+  async updateNotificationPreferences(preferences: StudentNotificationPreferences): Promise<void> {
+    const reminderHours = [
+      preferences.classReminderHours,
+      preferences.assessmentReminderHours,
+      preferences.assignmentReminderHours,
+    ];
+    if (reminderHours.some((hours) => !Number.isInteger(hours) || hours < 1 || hours > 168)) {
+      throw new Error('Reminder intervals must be whole numbers between 1 and 168 hours.');
+    }
+
+    const client = requireSupabase();
+    const profile = await this.getProfile();
+    const { error } = await client.from('student_notification_preferences').upsert(
+      {
+        user_id: profile.id,
+        live_class_enabled: preferences.liveClassEnabled,
+        assessment_upcoming_enabled: preferences.assessmentUpcomingEnabled,
+        assignment_deadline_enabled: preferences.assignmentDeadlineEnabled,
+        assessment_results_enabled: preferences.assessmentResultsEnabled,
+        assignment_evaluation_enabled: preferences.assignmentEvaluationEnabled,
+        instructor_announcements_enabled: preferences.instructorAnnouncementsEnabled,
+        class_reminder_hours: preferences.classReminderHours,
+        assessment_reminder_hours: preferences.assessmentReminderHours,
+        assignment_reminder_hours: preferences.assignmentReminderHours,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id' }
+    );
+    throwOnError(error);
   }
 
   async getPreferences(): Promise<StudentPreferences> {
